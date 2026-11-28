@@ -32,8 +32,9 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   the game makes, so a tester's log shows where an unlock went missing.
 - ⬜ **Confirm an unlock earned in a real match.** The path from the game to the save is traced
   and the save and toast are tested, but no achievement has been earned in play yet.
-- ⬜ **Larger overlay and toast on high-resolution screens.** They follow Windows display
-  scaling, like all of the runtime's overlays, so they are small at 4K at 100%.
+- 🟡 **Overlays sized for the screen** (ReXGlue patch 0012): the achievements list, pop-ups
+  and other overlays grow with the window (2x at 4K) with sharp text, and `ui_scale` in
+  `nhl3on3.toml` overrides it. Not released yet.
 
 ## Online play
 

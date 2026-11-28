@@ -109,8 +109,9 @@ put your XBLA package next to it, open `NHL 3on3 Launcher.exe`, click **Set up g
 
 - Clang 20 or newer and CMake (Visual Studio Build Tools with its Clang component works)
 - ReXGlue SDK v0.10.0 with the patches in [`patches/rexglue`](patches/rexglue/README.md)
-  applied (0001, 0002 and 0004–0011; `0004` fixes text at higher resolutions, 0008–0010
-  keep 2x and 3x at 60 fps, and 0011 skips copying resolve results the game never reads)
+  applied (0001, 0002 and 0004–0012; `0004` fixes text at higher resolutions, 0008–0010
+  keep 2x and 3x at 60 fps, 0011 skips copying resolve results the game never reads, and
+  0012 sizes the overlays for the screen)
 - Your own copy of the game, which codegen reads from
 
 ### What your PC needs
@@ -214,8 +215,6 @@ Current rosters built into the game rather than installed as a mod:
   start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
   itself, inside `58410975\000D0000\`.
-- **The achievements list and pop-ups are small on high-resolution screens.** They follow
-  Windows display scaling, so at 4K with 100% scaling the text is tiny.
 
 **Where files are kept:** settings are in `nhl3on3.toml` next to the executable (command-line
 flags override it). Achievements (in `achievements\`) and the shader cache are in

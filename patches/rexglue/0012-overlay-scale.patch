@@ -1,0 +1,205 @@
+From: 3on3NHL-recomp
+Subject: [PATCH] Scale the ImGui overlays with the window, not only display scaling
+
+The overlays (achievements list and toast, console, debug) were sized by the
+Windows display scaling alone, with a 10-pixel font and fixed window sizes, so
+at 4K with 100% scaling they covered a sixth of the screen width and the text
+was tiny.
+
+ImGui now works in units of max(display scaling, whole multiples of 1080 lines
+of window height): 1x at 1080p and 1440p, 2x at 4K. Everything grows together
+(windows, padding, icons, mouse input), and the fonts are rasterized at that
+density so text stays sharp; they are rasterized again when the scale changes
+(window resized, fullscreen toggled). The new ui_scale setting overrides it
+(0 = automatic).
+
+---
+diff --git a/include/rex/ui/imgui_drawer.h b/include/rex/ui/imgui_drawer.h
+index a570fa00..12f17096 100644
+--- a/include/rex/ui/imgui_drawer.h
++++ b/include/rex/ui/imgui_drawer.h
+@@ -78,6 +78,11 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+   void Initialize();
+ 
+   void SetupFontTexture();
++  // Adds the fonts, rasterized at the given scale so scaled-up text stays sharp.
++  void AddFonts(float scale);
++  // How many window pixels one ImGui unit takes: the ui_scale setting if set, else the window's
++  // DPI scale or, if larger, a whole multiple of 1080 lines of window height.
++  float GetUiScale() const;
+ 
+   void RenderDrawLists(ImDrawData* data, UIDrawContext& ui_draw_context);
+ 
+@@ -98,6 +103,8 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+   Style style_;
+ 
+   ImGuiContext* internal_state_ = nullptr;
++  // The scale the fonts were last rasterized at.
++  float font_scale_ = 1.0f;
+ 
+   // All currently-attached dialogs that get drawn.
+   std::vector<ImGuiDialog*> dialogs_;
+diff --git a/src/ui/imgui_drawer.cpp b/src/ui/imgui_drawer.cpp
+index f270f3c0..301e8c68 100644
+--- a/src/ui/imgui_drawer.cpp
++++ b/src/ui/imgui_drawer.cpp
+@@ -9,13 +9,16 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <algorithm>
+ #include <cfloat>
++#include <cmath>
+ #include <cstring>
+ #include <filesystem>
+ #include <map>
+ 
+ #include <rex/assert.h>
+ #include <rex/chrono/clock.h>
++#include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/ui/imgui_dialog.h>
+ #include <rex/ui/imgui_drawer.h>
+@@ -24,6 +27,11 @@
+ 
+ #include <imgui.h>
+ 
++REXCVAR_DEFINE_DOUBLE(ui_scale, 0.0, "UI",
++                      "Size of the overlays (achievements, console, debug). 0 = automatic: the "
++                      "display scaling, or a whole multiple of 1080 lines of window height if "
++                      "larger, so they keep their size at 1440p and 4K.");
++
+ namespace rex {
+ namespace ui {
+ 
+@@ -168,38 +176,8 @@ void ImGuiDrawer::Initialize() {
+   // Windows.
+   io.IniFilename = nullptr;
+ 
+-  // Setup the font glyphs.
+-  ImFontConfig font_config;
+-  font_config.OversampleH = font_config.OversampleV = 1;
+-  font_config.PixelSnapH = true;
+-  static const ImWchar font_glyph_ranges[] = {
+-      0x0020,
+-      0x00FF,  // Basic Latin + Latin Supplement
+-      0,
+-  };
+-  io.Fonts->AddFontFromMemoryCompressedBase85TTF(kProggyTinyCompressedDataBase85, 10.0f,
+-                                                 &font_config, font_glyph_ranges);
+-
+-#if REX_PLATFORM_WIN32
+-  // TODO(benvanik): jp font on other platforms?
+-  // https://github.com/Koruri/kibitaki looks really good, but is 1.5MiB.
+-  const char* jp_font_path = "C:\\Windows\\Fonts\\msgothic.ttc";
+-  if (std::filesystem::exists(jp_font_path)) {
+-    ImFontConfig jp_font_config;
+-    jp_font_config.MergeMode = true;
+-    jp_font_config.OversampleH = jp_font_config.OversampleV = 1;
+-    jp_font_config.PixelSnapH = true;
+-    jp_font_config.FontNo = 0;
+-    io.Fonts->AddFontFromFileTTF(jp_font_path, 12.0f, &jp_font_config,
+-                                 io.Fonts->GetGlyphRangesJapanese());
+-  } else {
+-    REXLOG_WARN("Unable to load Japanese font; JP characters will be boxes");
+-  }
+-#endif
+-
+-  if (font_setup_) {
+-    font_setup_(io.Fonts);
+-  }
++  font_scale_ = GetUiScale();
++  AddFonts(font_scale_);
+ 
+   auto& style = ImGui::GetStyle();
+   ApplyDefaultStyle(style);
+@@ -328,6 +306,54 @@ std::optional<ImGuiKey> ImGuiDrawer::VirtualKeyToImGuiKey(VirtualKey vkey) {
+   }
+ }
+ 
++void ImGuiDrawer::AddFonts(float scale) {
++  auto& io = ImGui::GetIO();
++  // Setup the font glyphs.
++  ImFontConfig font_config;
++  font_config.OversampleH = font_config.OversampleV = 1;
++  font_config.PixelSnapH = true;
++  font_config.RasterizerDensity = scale;
++  static const ImWchar font_glyph_ranges[] = {
++      0x0020,
++      0x00FF,  // Basic Latin + Latin Supplement
++      0,
++  };
++  io.Fonts->AddFontFromMemoryCompressedBase85TTF(kProggyTinyCompressedDataBase85, 10.0f,
++                                                 &font_config, font_glyph_ranges);
++
++#if REX_PLATFORM_WIN32
++  // TODO(benvanik): jp font on other platforms?
++  // https://github.com/Koruri/kibitaki looks really good, but is 1.5MiB.
++  const char* jp_font_path = "C:\\Windows\\Fonts\\msgothic.ttc";
++  if (std::filesystem::exists(jp_font_path)) {
++    ImFontConfig jp_font_config;
++    jp_font_config.MergeMode = true;
++    jp_font_config.OversampleH = jp_font_config.OversampleV = 1;
++    jp_font_config.PixelSnapH = true;
++    jp_font_config.FontNo = 0;
++    jp_font_config.RasterizerDensity = scale;
++    io.Fonts->AddFontFromFileTTF(jp_font_path, 12.0f, &jp_font_config,
++                                 io.Fonts->GetGlyphRangesJapanese());
++  } else {
++    REXLOG_WARN("Unable to load Japanese font; JP characters will be boxes");
++  }
++#endif
++
++  if (font_setup_) {
++    font_setup_(io.Fonts);
++  }
++}
++
++float ImGuiDrawer::GetUiScale() const {
++  const float setting = float(REXCVAR_GET(ui_scale));
++  if (setting > 0.0f) {
++    return std::clamp(setting, 0.5f, 8.0f);
++  }
++  const float dpi_scale = float(window_->GetDpi()) / float(window_->GetMediumDpi());
++  const float height_scale = std::floor(float(window_->GetActualPhysicalHeight()) / 1080.0f);
++  return std::max({1.0f, dpi_scale, height_scale});
++}
++
+ void ImGuiDrawer::SetupFontTexture() {
+   if (font_texture_ || !immediate_drawer_) {
+     return;
+@@ -388,6 +414,16 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
+   // backing it) may only become usable on the first frame, after the guest
+   // creates its D3D device. Upload the font atlas lazily and idempotently;
+   // SetupFontTexture early-returns once font_texture_ is set.
++  // A new scale (window resized, display scaling or ui_scale changed) rasterizes the fonts again.
++  const float ui_scale = GetUiScale();
++  if (ui_scale != font_scale_) {
++    ImGui::SetCurrentContext(internal_state_);
++    font_scale_ = ui_scale;
++    ImGui::GetIO().Fonts->Clear();
++    AddFonts(font_scale_);
++    ImGui::GetIO().Fonts->TexID = ImTextureID{};
++    font_texture_.reset();
++  }
+   SetupFontTexture();
+ 
+   if (dialogs_.empty()) {
+@@ -408,7 +444,7 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
+   }
+   last_frame_time_ticks_ = current_frame_time_ticks;
+ 
+-  float physical_to_logical = float(window_->GetMediumDpi()) / float(window_->GetDpi());
++  float physical_to_logical = 1.0f / ui_scale;
+   io.DisplaySize.x = window_->GetActualPhysicalWidth() * physical_to_logical;
+   io.DisplaySize.y = window_->GetActualPhysicalHeight() * physical_to_logical;
+ 
+@@ -642,7 +678,7 @@ void ImGuiDrawer::OnKey(KeyEvent& e, bool is_down) {
+ 
+ void ImGuiDrawer::UpdateMousePosition(float x, float y) {
+   auto& io = GetIO();
+-  float physical_to_logical = float(window_->GetMediumDpi()) / float(window_->GetDpi());
++  float physical_to_logical = 1.0f / font_scale_;
+   io.MousePos.x = x * physical_to_logical;
+   io.MousePos.y = y * physical_to_logical;
+ }

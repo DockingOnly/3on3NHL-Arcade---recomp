@@ -15,6 +15,7 @@ git apply <path-to-this-repo>/patches/rexglue/0008-deferred-resolve-readbacks.pa
 git apply <path-to-this-repo>/patches/rexglue/0009-stencil-zero-tiles.patch
 git apply <path-to-this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.patch
 git apply <path-to-this-repo>/patches/rexglue/0011-resolve-readbacks-on-demand.patch
+git apply <path-to-this-repo>/patches/rexglue/0012-overlay-scale.patch
 ```
 
 There is no `0003`: it added Android support, which this port no longer has.
@@ -31,6 +32,7 @@ There is no `0003`: it added Android support, which this port no longer has.
 | `0009-stencil-zero-tiles.patch` | About 1 ms of GPU time per frame at 3x resolution goes to copying stencil that is always zero: the game flips a shadow depth buffer between 1x and 4x MSAA 14 times a frame, and on NVIDIA each stencil copy takes 8 extra draws. | Tracks per EDRAM tile whether the stencil may be nonzero and skips copying it when it is all zero. |
 | `0010-wait-reg-mem-precise-sleep.patch` | At 3x resolution a frame is missed every few seconds even though the GPU has time to spare. | The command processor slept at least a millisecond while waiting for the game's per-frame handshakes, waking late; it now sleeps in 250 microsecond steps with a high-resolution timer (`wait_reg_mem_sleep_us`). |
 | `0011-resolve-readbacks-on-demand.patch` | About 15 MB of resolve results a frame (900 MB/s) are copied to guest memory, CPU time that lighter hardware can't spare. | Nearly all of it is overwritten by the next resolve before the game reads it. Implements physical memory data providers: a completed readback leaves its guest pages inaccessible, and the first access copies it in (`readback_resolve_on_demand`). |
+| `0012-overlay-scale.patch` | At 4K with 100% Windows display scaling the overlays (achievements list and pop-ups, console, debug) are tiny: a 640-pixel window with a 10-pixel font. | They were sized by display scaling alone. ImGui now works in units of the display scaling or, if larger, whole multiples of 1080 lines of window height (2x at 4K), with fonts rasterized at that size so text stays sharp. `ui_scale` overrides it (0 = automatic). |
 
 Upstream: the movie bug is [rexglue-sdk#364](https://github.com/rexglue/rexglue-sdk/issues/364);
 [rexglue-sdk#426](https://github.com/rexglue/rexglue-sdk/pull/426) includes an equivalent fix.
