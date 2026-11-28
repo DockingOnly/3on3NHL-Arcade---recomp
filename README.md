@@ -146,8 +146,8 @@ These come first, in roughly this order:
    (patches 0008–0010: the GPU emulation no longer waits for the GPU after every resolve,
    skips copying stencil data that is known to be zero, and sleeps more precisely).
 2. 🚧 **Overall performance, aimed at lighter hardware.** Rendered images are now copied back
-   to the game only when it actually reads them (patch 0011), which skips about 15 MB of copying
-   a frame.
+   to the game only when it actually reads them (patch 0011, since 0.1.0-prealpha.7), which
+   skips about 15 MB of copying a frame.
 3. 🚧 **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so uncapping the
    frame rate just speeds the game up. Going above 60 needs interpolated frames or decoupling
    rendering from the logic.
@@ -190,7 +190,8 @@ Current rosters built into the game rather than installed as a mod:
   Lineups patches for team play wait for the online code to catch up.
 - 🚧 **Achievements:** all 12 (200G) load from the game's own data, with their names,
   descriptions and icons. Unlocks show a pop-up and are saved between sessions, and the
-  **Achievements** menu item or **F7** lists them. The log records every achievement the game
+  **Achievements** menu item or **F7** lists them. Since 0.1.0-prealpha.7 the list and pop-ups
+  grow with the window, so they are readable at 4K. The log records every achievement the game
   awards, so a bug report shows where a missing unlock went. Still to confirm: an achievement
   earned in a real match.
 - 🚧 **Online play:** bring back the game's online mode through a community server and make

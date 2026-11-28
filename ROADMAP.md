@@ -1,8 +1,8 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-`56f9648` (Nov 28, 2026) on `release/0.1.0-prealpha`. The latest release is
-v0.1.0-prealpha.6, so anything marked 🟡 is in the code but not in a release yet, or not finished.
+`59bb720` (Nov 28, 2026) on `release/0.1.0-prealpha`. The latest release is
+v0.1.0-prealpha.7, so anything marked 🟡 is in the code but not in a release yet, or not finished.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
 
@@ -13,7 +13,8 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
 - ✅ **Higher internal resolution.** 2x and 3x show correct text and hold 60 fps in matches
   (ReXGlue patches 0004 and 0008–0010), since 0.1.0-prealpha.4.
 - 🟡 **Overall performance, aimed at lighter hardware.** Patch 0011 copies rendered images back
-  to the game only when it reads them (about 15 MB less copying a frame). Not released yet.
+  to the game only when it reads them (about 15 MB less copying a frame), since
+  0.1.0-prealpha.7. More is still to do, such as an option to lower the anti-aliasing.
 - ⬜ **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so this needs
   interpolated frames or rendering decoupled from the logic.
 - ✅ **Video options in the game's own menu** (Help & Options › Visual), since
@@ -32,9 +33,9 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   the game makes, so a tester's log shows where an unlock went missing.
 - ⬜ **Confirm an unlock earned in a real match.** The path from the game to the save is traced
   and the save and toast are tested, but no achievement has been earned in play yet.
-- 🟡 **Overlays sized for the screen** (ReXGlue patch 0012): the achievements list, pop-ups
-  and other overlays grow with the window (2x at 4K) with sharp text, and `ui_scale` in
-  `nhl3on3.toml` overrides it. Not released yet.
+- ✅ **Overlays sized for the screen** (ReXGlue patch 0012), since 0.1.0-prealpha.7: the
+  achievements list, pop-ups and other overlays grow with the window (2x at 4K) with sharp
+  text, and `ui_scale` in `nhl3on3.toml` overrides it.
 
 ## Online play
 
