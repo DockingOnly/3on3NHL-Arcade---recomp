@@ -133,6 +133,9 @@ or try 2x.
 
 Legend: ✅ done · 🚧 work in progress or planned
 
+[ROADMAP.md](ROADMAP.md) has the same plans as one checklist, with what is finished, what is in
+the code but not released, and what hasn't started.
+
 ### This fork's milestones (graphics and performance)
 
 These come first, in roughly this order:
@@ -184,6 +187,11 @@ Current rosters built into the game rather than installed as a mod:
   exit), and online games use the game's defaults so every console agrees. The main menu's
   last item is now **Quit Game** and closes the game. Upstream's Select Sides and Starting
   Lineups patches for team play wait for the online code to catch up.
+- 🚧 **Achievements:** all 12 (200G) load from the game's own data, with their names,
+  descriptions and icons. Unlocks show a pop-up and are saved between sessions, and the
+  **Achievements** menu item or **F7** lists them. The log records every achievement the game
+  awards, so a bug report shows where a missing unlock went. Still to confirm: an achievement
+  earned in a real match.
 - 🚧 **Online play:** bring back the game's online mode through a community server and make
   the two online achievements (*Let's Play* and *Team Player*) earnable.
 - 🚧 **Mods:** custom rosters (the same `roster.json` format as the 2026-27 edition), new team
@@ -206,9 +214,12 @@ Current rosters built into the game rather than installed as a mod:
   start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
   itself, inside `58410975\000D0000\`.
+- **The achievements list and pop-ups are small on high-resolution screens.** They follow
+  Windows display scaling, so at 4K with 100% scaling the text is tiny.
 
 **Where files are kept:** settings are in `nhl3on3.toml` next to the executable (command-line
-flags override it). Achievements and the shader cache are in `Documents\nhl3on3\`. Logs are in
+flags override it). Achievements (in `achievements\`) and the shader cache are in
+`Documents\nhl3on3\`. Logs are in
 the `logs` folder next to the executable.
 
 ---
