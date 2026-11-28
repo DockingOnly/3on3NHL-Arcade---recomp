@@ -1,0 +1,779 @@
+From: 3on3NHL-recomp
+Subject: [PATCH] Copy resolve readbacks to guest memory only when the guest touches them
+
+With readback_resolve = full, every resolve result is copied from the readback
+buffer to guest memory - about 15 MB a frame in this game, 900 MB/s at 60 fps.
+Nearly all of it is overwritten by the next resolve to the same address before
+the guest ever reads it: the results are only used by the GPU, which already
+has them in shared memory.
+
+Implement physical memory data providers (left as a TODO since Xenia) and use
+them for deferred readbacks (readback_resolve_on_demand, on by default). When a
+deferred readback completes, its guest pages are made inaccessible instead of
+copied. The first guest access faults, and the fault handler copies every
+pending readback on those pages - and on pages sharing readbacks with them, in
+order - then restores the protection. A newer readback covering an older one
+drops it. The command processor's own reads and writes of guest memory (scratch
+registers, WAIT_REG_MEM, REG_TO_MEM, COND_WRITE, event writes, memexport) copy
+pending readbacks first, as do file reads into guest memory and guest Protect
+calls that leave pages non-writable. A readback is only deferred when one
+physical memory view can access its whole range and the others none of it;
+otherwise it's copied immediately. When the readback ring is full, the oldest
+pending readbacks are copied out to free it.
+
+diff --git a/include/rex/graphics/command_processor.h b/include/rex/graphics/command_processor.h
+index 9343b011..a856373d 100644
+--- a/include/rex/graphics/command_processor.h
++++ b/include/rex/graphics/command_processor.h
+@@ -174,6 +174,9 @@ class CommandProcessor {
+   // OnGuestVisibleSync makes everything queued visible, waiting for the GPU if needed; it's called
+   // before the command stream reads registers or memory that queued writes may change.
+   virtual void OnGuestVisibleSync() {}
++  // Called before the command processor itself reads or writes guest physical memory: a backend
++  // that makes resolve results visible only when the guest touches them writes them first.
++  virtual void MakeGuestMemoryCurrent(uint32_t physical_address, uint32_t length) {}
+   // Makes the queued results whose GPU work has completed visible without waiting. Returns
+   // whether anything is still queued.
+   virtual bool PollGuestVisibleWrites() { return false; }
+diff --git a/include/rex/graphics/d3d12/command_processor.h b/include/rex/graphics/d3d12/command_processor.h
+index 97a0783f..78b3380d 100644
+--- a/include/rex/graphics/d3d12/command_processor.h
++++ b/include/rex/graphics/d3d12/command_processor.h
+@@ -372,6 +372,15 @@ class D3D12CommandProcessor : public CommandProcessor {
+   void ApplyDeferredGuestWrites(bool await_gpu);
+   bool AllocateDeferredReadback(uint32_t size, uint32_t& offset_out);
+   void OnGuestVisibleSync() override { ApplyDeferredGuestWrites(true); }
++  void MakeGuestMemoryCurrent(uint32_t physical_address, uint32_t length) override;
++  // readback_resolve_on_demand: makes a completed deferred readback visible by protecting its
++  // guest pages instead of copying it. Returns false if it must be copied now.
++  bool AddLazyReadback(uint32_t guest_address, uint32_t length, uint32_t buffer_offset);
++  // Copies the lazy readbacks on the pages of the range to guest memory - and those sharing pages
++  // with them, transitively, in order - and lets the guest access those pages again.
++  void MaterializeLazyReadbacks(uint32_t physical_address, uint32_t length);
++  static void LazyReadbackDataProviderThunk(void* context, uint32_t physical_address,
++                                            uint32_t length);
+   bool PollGuestVisibleWrites() override;
+   bool QueueGuestVisibleWrite(const GuestVisibleWrite& write) override;
+   bool PeekQueuedGuestRegister(uint32_t index, uint32_t& value) const override;
+@@ -402,6 +411,18 @@ class D3D12CommandProcessor : public CommandProcessor {
+     GuestVisibleWrite write;
+   };
+   std::deque<DeferredGuestWrite> deferred_guest_writes_;
++  // Completed readbacks the guest hasn't touched yet, in the order they became visible, still in
++  // the readback ring buffer. Guarded by the global critical region: guest threads materialize
++  // them on access.
++  struct LazyReadback {
++    uint32_t guest_address;
++    uint32_t length;
++    uint32_t buffer_offset;
++  };
++  std::deque<LazyReadback> lazy_readbacks_;
++  // Only the command processor adds lazy readbacks, so when it reads 0, there are none.
++  std::atomic<uint32_t> lazy_readback_count_{0};
++  bool lazy_readback_provider_set_ = false;
+   uint32_t deferred_readback_count_ = 0;
+   // Ring buffer of the readbacks in flight, in allocation (and completion) order.
+   ID3D12Resource* deferred_readback_buffer_ = nullptr;
+diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
+index 0c39a420..abe135d4 100644
+--- a/include/rex/system/xmemory.h
++++ b/include/rex/system/xmemory.h
+@@ -315,6 +315,17 @@ class PhysicalHeap : public BaseHeap {
+ 
+   void EnableAccessCallbacks(uint32_t physical_address, uint32_t length,
+                              bool enable_invalidation_notifications, bool enable_data_providers);
++  // Makes the pages touching the range inaccessible, so the first access calls the data provider.
++  // Pages inaccessible to the guest or outside the heap are skipped. Returns whether any page in
++  // this heap now awaits the data provider.
++  bool EnableDataProviders(uint32_t physical_address, uint32_t length);
++  // How much of the range this heap's guest view can access: none, all of it, or only part (a page
++  // inaccessible to the guest, or the range runs past the heap).
++  enum class DataProviderCoverage { kNone, kAll, kPartial };
++  DataProviderCoverage QueryDataProviderCoverage(uint32_t physical_address, uint32_t length);
++  // Restores guest access (read-only where write-watched) to the pages touching the range that
++  // await a data provider.
++  void DisableDataProviders(uint32_t physical_address, uint32_t length);
+   // Returns true if any page in the range was watched.
+   bool TriggerCallbacks(std::unique_lock<std::recursive_mutex> global_lock_locked_once,
+                         uint32_t virtual_address, uint32_t length, bool is_write,
+@@ -340,6 +351,9 @@ class PhysicalHeap : public BaseHeap {
+     // Whether writing to each page should result trigger invalidation
+     // callbacks.
+     uint64_t notify_on_invalidation;
++    // Whether accessing each page must call the data provider first. Such pages are inaccessible
++    // on the host, even if also watched for invalidation.
++    uint64_t has_data_provider;
+   };
+   // Protected by global_critical_region. Flags for each 64 system pages,
+   // interleaved as blocks, so bit scan can be used to quickly extract ranges.
+@@ -479,8 +493,11 @@ class Memory {
+   //
+   // - Data providers:
+   //
+-  // TODO(Triang3l): Implement data providers - more complicated because they
+-  // will need to be able to release the global lock.
++  // A data provider writes data to physical memory (through physical_membase) that the guest must
++  // see before accessing it - here, resolve results read back from the host GPU only when the
++  // guest touches them. It's called with the global critical region locked, for the physical range
++  // of the page that was accessed, and must call DisablePhysicalMemoryDataProviders for the pages
++  // whose data it has written.
+ 
+   // Returns start and length of the smallest physical memory region surrounding
+   // the watched region that can be safely unwatched, if it doesn't matter,
+@@ -495,6 +512,18 @@ class Memory {
+   // RegisterPhysicalMemoryInvalidationCallback.
+   void UnregisterPhysicalMemoryInvalidationCallback(void* callback_handle);
+ 
++  typedef void (*PhysicalMemoryDataProviderCallback)(void* context_ptr,
++                                                     uint32_t physical_address_start,
++                                                     uint32_t length);
++  // Only one data provider is supported; nullptr callback removes it.
++  void SetPhysicalMemoryDataProvider(PhysicalMemoryDataProviderCallback callback,
++                                     void* callback_context);
++  // Makes the guest views of the range inaccessible until the data provider has provided it.
++  // Returns false, changing nothing, unless some view can access the whole range and every other
++  // view none of it: otherwise the guest could later reach a page that was never protected.
++  bool EnablePhysicalMemoryDataProviders(uint32_t physical_address, uint32_t length);
++  void DisablePhysicalMemoryDataProviders(uint32_t physical_address, uint32_t length);
++
+   // Enables physical memory access callbacks for the specified memory range,
+   // snapped to system page boundaries.
+   void EnablePhysicalMemoryAccessCallbacks(uint32_t physical_address, uint32_t length,
+@@ -624,6 +653,8 @@ class Memory {
+   rex::thread::global_critical_region global_critical_region_;
+   std::vector<std::pair<PhysicalMemoryInvalidationCallback, void*>*>
+       physical_memory_invalidation_callbacks_;
++  PhysicalMemoryDataProviderCallback physical_memory_data_provider_ = nullptr;
++  void* physical_memory_data_provider_context_ = nullptr;
+ };
+ 
+ }  // namespace rex::memory
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index cea909de..d6f83e67 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -426,6 +426,7 @@ void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+       // Enabled - write to address.
+       uint32_t scratch_addr = regs.values[XE_GPU_REG_SCRATCH_ADDR];
+       uint32_t mem_addr = scratch_addr + (scratch_reg * 4);
++      MakeGuestMemoryCurrent(mem_addr, 4);
+       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(mem_addr), value);
+     }
+   } else {
+@@ -1077,6 +1078,7 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     if (is_memory) {
+       // A fence written earlier in the command stream may still be queued.
+       if (!PeekQueuedGuestMemory32(poll_reg_addr & ~uint32_t(0x3), value)) {
++        MakeGuestMemoryCurrent(poll_reg_addr & ~uint32_t(0x3), 4);
+         value = *reinterpret_cast<uint32_t*>(
+             memory_->TranslatePhysical(poll_reg_addr & ~uint32_t(0x3)));
+       }
+@@ -1188,6 +1190,7 @@ bool CommandProcessor::ExecutePacketType3_REG_TO_MEM(memory::RingBuffer* reader,
+   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
+   mem_addr &= ~0x3;
+   reg_val = GpuSwap(reg_val, endianness);
++  MakeGuestMemoryCurrent(mem_addr, 4);
+   memory::store(memory_->TranslatePhysical(mem_addr), reg_val);
+ 
+   return true;
+@@ -1223,6 +1226,7 @@ bool CommandProcessor::ExecutePacketType3_COND_WRITE(memory::RingBuffer* reader,
+     // Memory.
+     auto endianness = static_cast<xenos::Endian>(poll_reg_addr & 0x3);
+     poll_reg_addr &= ~0x3;
++    MakeGuestMemoryCurrent(poll_reg_addr, 4);
+     value = memory::load<uint32_t>(memory_->TranslatePhysical(poll_reg_addr));
+     value = GpuSwap(value, endianness);
+   } else {
+@@ -1263,6 +1267,7 @@ bool CommandProcessor::ExecutePacketType3_COND_WRITE(memory::RingBuffer* reader,
+       auto endianness = static_cast<xenos::Endian>(write_reg_addr & 0x3);
+       write_reg_addr &= ~0x3;
+       write_data = GpuSwap(write_data, endianness);
++      MakeGuestMemoryCurrent(write_reg_addr, 4);
+       memory::store(memory_->TranslatePhysical(write_reg_addr), write_data);
+     } else {
+       // Register.
+@@ -1315,6 +1320,7 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_SHD(memory::RingBuffer* re
+ void CommandProcessor::StoreGuestVisible32(uint32_t physical_address, uint32_t value) {
+   if (!QueueGuestVisibleWrite(
+           {kGuestVisibleWriteNoRegister, 0, true, physical_address, value, 0})) {
++    MakeGuestMemoryCurrent(physical_address, 4);
+     memory::store(memory_->TranslatePhysical(physical_address), value);
+   }
+ }
+@@ -1342,6 +1348,7 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_EXT(memory::RingBuffer* re
+       1,                                         // max z
+   };
+   assert_true(endianness == xenos::Endian::k8in16);
++  MakeGuestMemoryCurrent(address, sizeof(extents));
+   memory::copy_and_swap_16_unaligned(memory_->TranslatePhysical(address), extents,
+                                      rex::countof(extents));
+   return true;
+@@ -1361,6 +1368,8 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_ZPD(memory::RingBuffer* re
+   // As a workaround report some fixed amount of passed samples.
+   auto fake_sample_count = REXCVAR_GET(query_occlusion_fake_sample_count);
+   if (fake_sample_count >= 0) {
++    MakeGuestMemoryCurrent(register_file_->values[XE_GPU_REG_RB_SAMPLE_COUNT_ADDR],
++                           sizeof(xe_gpu_depth_sample_counts));
+     auto* pSampleCounts = memory_->TranslatePhysical<xe_gpu_depth_sample_counts*>(
+         register_file_->values[XE_GPU_REG_RB_SAMPLE_COUNT_ADDR]);
+     if (!pSampleCounts) {
+diff --git a/src/graphics/d3d12/command_processor.cpp b/src/graphics/d3d12/command_processor.cpp
+index 4cbc78c6..c040d4ae 100644
+--- a/src/graphics/d3d12/command_processor.cpp
++++ b/src/graphics/d3d12/command_processor.cpp
+@@ -42,6 +42,10 @@ REXCVAR_DEFINE_BOOL(d3d12_readback_memexport, false, "GPU/D3D12",
+ REXCVAR_DEFINE_BOOL(d3d12_readback_resolve, false, "GPU/D3D12",
+                     "Read render-to-texture results on the CPU")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_BOOL(readback_resolve_on_demand, true, "GPU",
++                    "With readback_resolve_deferred, copy each resolve result to guest memory only "
++                    "when the guest first accesses it (most are only used by the GPU)")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ REXCVAR_DEFINE_BOOL(readback_resolve_deferred, true, "GPU",
+                     "With readback_resolve = full, don't stall after each resolve: write its "
+                     "result to guest memory, and the fences and interrupts after it, when the GPU "
+@@ -1636,6 +1640,13 @@ void D3D12CommandProcessor::ShutdownContext() {
+   InvalidateAllVertexBufferResidency();
+   ShutdownOcclusionQueryResources();
+ 
++  // Every readback has completed: make all of them visible before releasing the ring buffer.
++  ApplyDeferredGuestWrites(true);
++  MaterializeLazyReadbacks(0, UINT32_MAX);
++  if (lazy_readback_provider_set_) {
++    memory_->SetPhysicalMemoryDataProvider(nullptr, nullptr);
++    lazy_readback_provider_set_ = false;
++  }
+   deferred_guest_writes_.clear();
+   deferred_readback_count_ = 0;
+   if (deferred_readback_buffer_) {
+@@ -2785,6 +2796,7 @@ bool D3D12CommandProcessor::IssueDraw_MemexportReadbackFullPath(uint32_t total_s
+ 
+   const uint8_t* readback_bytes = reinterpret_cast<const uint8_t*>(readback_mapping);
+   for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
++    MakeGuestMemoryCurrent(memexport_range.base_address_dwords << 2, memexport_range.size_bytes);
+     std::memcpy(memory_->TranslatePhysical(memexport_range.base_address_dwords << 2),
+                 readback_bytes, memexport_range.size_bytes);
+     readback_bytes += memexport_range.size_bytes;
+@@ -2882,6 +2894,7 @@ bool D3D12CommandProcessor::IssueDraw_MemexportReadbackFastPath(uint32_t total_s
+ 
+   const uint8_t* readback_bytes = static_cast<const uint8_t*>(readback.mapped_data[read_index]);
+   for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
++    MakeGuestMemoryCurrent(memexport_range.base_address_dwords << 2, memexport_range.size_bytes);
+     std::memcpy(memory_->TranslatePhysical(memexport_range.base_address_dwords << 2),
+                 readback_bytes, memexport_range.size_bytes);
+     readback_bytes += memexport_range.size_bytes;
+@@ -3140,6 +3153,7 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
+       rb.mapped_data[read_index]) {
+     uint8_t* destination = memory_->TranslatePhysical(written_address);
+     if (destination) {
++      MakeGuestMemoryCurrent(written_address, written_length);
+       std::memcpy(destination, static_cast<uint8_t*>(rb.mapped_data[read_index]), written_length);
+     }
+   }
+@@ -3150,9 +3164,19 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
+ 
+ bool D3D12CommandProcessor::AllocateDeferredReadback(uint32_t size, uint32_t& offset_out) {
+   for (uint32_t attempt = 0; attempt < 2; ++attempt) {
+-    // The oldest readback still in flight; allocations complete in order.
++    // The oldest readback still in the ring: lazy ones became visible before those still queued,
++    // and allocations complete in order.
+     uint32_t tail = UINT32_MAX;
++    {
++      auto global_lock = rex::thread::global_critical_region::AcquireDirect();
++      if (!lazy_readbacks_.empty()) {
++        tail = lazy_readbacks_.front().buffer_offset;
++      }
++    }
+     for (const DeferredGuestWrite& entry : deferred_guest_writes_) {
++      if (tail != UINT32_MAX) {
++        break;
++      }
+       if (entry.readback_length) {
+         tail = entry.readback_buffer_offset;
+         break;
+@@ -3183,11 +3207,23 @@ bool D3D12CommandProcessor::AllocateDeferredReadback(uint32_t size, uint32_t& of
+       deferred_readback_head_ += size;
+       return true;
+     }
++    {
++      // Free the space of the oldest lazy readback by copying it to guest memory.
++      auto global_lock = rex::thread::global_critical_region::AcquireDirect();
++      if (!lazy_readbacks_.empty()) {
++        LazyReadback oldest = lazy_readbacks_.front();
++        global_lock.unlock();
++        MaterializeLazyReadbacks(oldest.guest_address, oldest.length);
++        --attempt;
++        continue;
++      }
++    }
+     if (attempt) {
+       break;
+     }
+     // Full or too small: complete everything in flight, then grow if needed.
+     ApplyDeferredGuestWrites(true);
++    MaterializeLazyReadbacks(0, UINT32_MAX);
+     if (size > deferred_readback_buffer_size_) {
+       // Every copy into the old buffer has been awaited.
+       if (deferred_readback_buffer_) {
+@@ -3245,7 +3281,11 @@ void D3D12CommandProcessor::ApplyDeferredGuestWrites(bool await_gpu) {
+         break;
+       }
+       uint8_t* destination = memory_->TranslatePhysical(entry.readback_guest_address);
+-      if (gpu_completed && deferred_readback_mapping_ && destination) {
++      if (gpu_completed && deferred_readback_mapping_ && destination &&
++          !AddLazyReadback(entry.readback_guest_address, entry.readback_length,
++                           entry.readback_buffer_offset)) {
++        // Older lazy readbacks under it must not be copied over it later.
++        MakeGuestMemoryCurrent(entry.readback_guest_address, entry.readback_length);
+         std::memcpy(destination,
+                     static_cast<const uint8_t*>(deferred_readback_mapping_) +
+                         entry.readback_buffer_offset,
+@@ -3258,6 +3298,7 @@ void D3D12CommandProcessor::ApplyDeferredGuestWrites(bool await_gpu) {
+             entry.write.register_value;
+       }
+       if (entry.write.has_memory) {
++        MakeGuestMemoryCurrent(entry.write.memory_address, 4);
+         memory::store(memory_->TranslatePhysical(entry.write.memory_address),
+                       entry.write.memory_value);
+       }
+@@ -3271,11 +3312,121 @@ void D3D12CommandProcessor::ApplyDeferredGuestWrites(bool await_gpu) {
+       }
+     }
+   }
+-  if (!deferred_readback_count_) {
++  if (!deferred_readback_count_ && !lazy_readback_count_.load(std::memory_order_relaxed)) {
+     deferred_readback_head_ = 0;
+   }
+ }
+ 
++bool D3D12CommandProcessor::AddLazyReadback(uint32_t guest_address, uint32_t length,
++                                            uint32_t buffer_offset) {
++  if (!REXCVAR_GET(readback_resolve_on_demand) || !length) {
++    return false;
++  }
++  if (!lazy_readback_provider_set_) {
++    memory_->SetPhysicalMemoryDataProvider(LazyReadbackDataProviderThunk, this);
++    lazy_readback_provider_set_ = true;
++  }
++  auto global_lock = rex::thread::global_critical_region::AcquireDirect();
++  if (!memory_->EnablePhysicalMemoryDataProviders(guest_address, length)) {
++    return false;
++  }
++  // Older ones it covers completely would only be overwritten by it: drop them.
++  for (auto it = lazy_readbacks_.begin(); it != lazy_readbacks_.end();) {
++    if (it->guest_address >= guest_address &&
++        uint64_t(it->guest_address) + it->length <= uint64_t(guest_address) + length) {
++      it = lazy_readbacks_.erase(it);
++    } else {
++      ++it;
++    }
++  }
++  lazy_readbacks_.push_back({guest_address, length, buffer_offset});
++  lazy_readback_count_.store(uint32_t(lazy_readbacks_.size()), std::memory_order_relaxed);
++  return true;
++}
++
++void D3D12CommandProcessor::MakeGuestMemoryCurrent(uint32_t physical_address, uint32_t length) {
++  if (lazy_readback_count_.load(std::memory_order_relaxed)) {
++    MaterializeLazyReadbacks(physical_address, length);
++  }
++}
++
++void D3D12CommandProcessor::LazyReadbackDataProviderThunk(void* context,
++                                                          uint32_t physical_address,
++                                                          uint32_t length) {
++  static_cast<D3D12CommandProcessor*>(context)->MaterializeLazyReadbacks(physical_address,
++                                                                         length);
++}
++
++void D3D12CommandProcessor::MaterializeLazyReadbacks(uint32_t physical_address,
++                                                     uint32_t length) {
++  if (!length) {
++    return;
++  }
++  auto global_lock = rex::thread::global_critical_region::AcquireDirect();
++  if (lazy_readbacks_.empty()) {
++    return;
++  }
++  const uint64_t page_size = rex::memory::page_size();
++  // The page span to provide, grown to the readbacks touching it.
++  uint64_t span_first = physical_address & ~(page_size - 1);
++  uint64_t span_end = (uint64_t(physical_address) + length + page_size - 1) & ~(page_size - 1);
++  size_t count = lazy_readbacks_.size();
++  // Small: a few dozen resolves per frame at most.
++  std::vector<uint8_t> selected(count, 0);
++  bool any = false;
++  // The pages of the selected readbacks, which none of the others touch.
++  uint64_t provided_first = UINT64_MAX, provided_end = 0;
++  for (bool grown = true; grown;) {
++    grown = false;
++    for (size_t i = 0; i < count; ++i) {
++      if (selected[i]) {
++        continue;
++      }
++      const LazyReadback& entry = lazy_readbacks_[i];
++      uint64_t first = entry.guest_address & ~(page_size - 1);
++      uint64_t end =
++          (uint64_t(entry.guest_address) + entry.length + page_size - 1) & ~(page_size - 1);
++      if (first < span_end && end > span_first) {
++        selected[i] = 1;
++        any = true;
++        provided_first = std::min(provided_first, first);
++        provided_end = std::max(provided_end, end);
++        grown |= first < span_first || end > span_end;
++        span_first = std::min(span_first, first);
++        span_end = std::max(span_end, end);
++      }
++    }
++  }
++  if (!any) {
++    return;
++  }
++  // In the order they became visible, so later results win where they overlap.
++  for (size_t i = 0; i < count; ++i) {
++    if (!selected[i]) {
++      continue;
++    }
++    const LazyReadback& entry = lazy_readbacks_[i];
++    uint8_t* destination = memory_->TranslatePhysical(entry.guest_address);
++    if (destination && deferred_readback_mapping_) {
++      std::memcpy(destination,
++                  static_cast<const uint8_t*>(deferred_readback_mapping_) + entry.buffer_offset,
++                  entry.length);
++    }
++  }
++  size_t kept = 0;
++  for (size_t i = 0; i < count; ++i) {
++    if (!selected[i]) {
++      lazy_readbacks_[kept++] = lazy_readbacks_[i];
++    }
++  }
++  lazy_readbacks_.resize(kept);
++  lazy_readback_count_.store(uint32_t(kept), std::memory_order_relaxed);
++  provided_end = std::min(provided_end, uint64_t(UINT32_MAX) + 1);
++  memory_->DisablePhysicalMemoryDataProviders(
++      uint32_t(provided_first), uint32_t(std::min(provided_end - provided_first,
++                                                  uint64_t(UINT32_MAX) & ~(page_size - 1))));
++}
++
+ bool D3D12CommandProcessor::PollGuestVisibleWrites() {
+   if (deferred_guest_writes_.empty()) {
+     return false;
+diff --git a/src/system/xfile.cpp b/src/system/xfile.cpp
+index 4179e8b2..736ce763 100644
+--- a/src/system/xfile.cpp
++++ b/src/system/xfile.cpp
+@@ -155,6 +155,13 @@ X_STATUS XFile::ReadInternal(uint32_t buffer_guest_address, uint32_t buffer_leng
+                                         memory::PageAccess::kReadWrite) {
+           result = X_STATUS_ACCESS_VIOLATION;
+         } else {
++          if (buffer_physical_heap) {
++            // Pages still awaiting a data provider (resolve results read back on demand) must get
++            // their data before the file data is written over part of them.
++            buffer_physical_heap->TriggerCallbacks(
++                rex::thread::global_critical_region::AcquireDirect(), buffer_guest_address,
++                buffer_length, false, false);
++          }
+           result = file_->ReadSync(
+               std::span<uint8_t>(
+                   buffer_physical_heap
+diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
+index 76cc8776..503c22c8 100644
+--- a/src/system/xmemory.cpp
++++ b/src/system/xmemory.cpp
+@@ -690,6 +690,43 @@ void Memory::EnablePhysicalMemoryAccessCallbacks(uint32_t physical_address, uint
+                                          enable_invalidation_notifications, enable_data_providers);
+ }
+ 
++void Memory::SetPhysicalMemoryDataProvider(PhysicalMemoryDataProviderCallback callback,
++                                           void* callback_context) {
++  auto lock = global_critical_region_.Acquire();
++  physical_memory_data_provider_ = callback;
++  physical_memory_data_provider_context_ = callback_context;
++}
++
++bool Memory::EnablePhysicalMemoryDataProviders(uint32_t physical_address, uint32_t length) {
++  auto lock = global_critical_region_.Acquire();
++  // Physical memory is usually allocated through one of the views, and the others are
++  // inaccessible to the guest there - protect wherever the guest can access the pages.
++  PhysicalHeap* views[] = {&heaps_.vA0000000, &heaps_.vC0000000, &heaps_.vE0000000};
++  bool any = false;
++  for (PhysicalHeap* view : views) {
++    PhysicalHeap::DataProviderCoverage coverage =
++        view->QueryDataProviderCoverage(physical_address, length);
++    if (coverage == PhysicalHeap::DataProviderCoverage::kPartial) {
++      return false;
++    }
++    any |= coverage == PhysicalHeap::DataProviderCoverage::kAll;
++  }
++  if (!any) {
++    return false;
++  }
++  for (PhysicalHeap* view : views) {
++    view->EnableDataProviders(physical_address, length);
++  }
++  return true;
++}
++
++void Memory::DisablePhysicalMemoryDataProviders(uint32_t physical_address, uint32_t length) {
++  auto lock = global_critical_region_.Acquire();
++  heaps_.vA0000000.DisableDataProviders(physical_address, length);
++  heaps_.vC0000000.DisableDataProviders(physical_address, length);
++  heaps_.vE0000000.DisableDataProviders(physical_address, length);
++}
++
+ uint32_t Memory::SystemHeapAlloc(uint32_t size, uint32_t alignment, uint32_t system_heap_flags) {
+   // TODO(benvanik): lightweight pool.
+   bool is_physical = !!(system_heap_flags & memory::kSystemHeapPhysical);
+@@ -2052,6 +2089,10 @@ bool PhysicalHeap::Protect(uint32_t address, uint32_t size, uint32_t protect,
+   // marking some range as immutable, for instance.
+   if (protect & memory::kMemoryProtectWrite) {
+     TriggerCallbacks(std::move(global_lock), address, size, true, true, false);
++  } else {
++    // The new protection replaces the host protection of pages awaiting a data provider: provide
++    // their data first.
++    TriggerCallbacks(std::move(global_lock), address, size, false, false);
+   }
+ 
+   if (!parent_heap_->Protect(GetPhysicalAddress(address), size, protect, old_protect)) {
+@@ -2145,10 +2186,9 @@ void PhysicalHeap::EnableAccessCallbacks(uint32_t physical_address, uint32_t len
+       if (enable_invalidation_notifications) {
+         if (current_page_access != rex::memory::PageAccess::kReadOnly &&
+             (page_flags_block.notify_on_invalidation & page_flags_bit) == 0) {
+-          // TODO(Triang3l): Check if data providers are already enabled.
+-          // If data providers are already enabled for the page, it has even
+-          // stricter protection.
+-          protect_system_page = true;
++          // If a data provider is pending for the page, it's already inaccessible, and providing
++          // the data will make it read-only because of the notification bit.
++          protect_system_page = (page_flags_block.has_data_provider & page_flags_bit) == 0;
+           page_flags_block.notify_on_invalidation |= page_flags_bit;
+         }
+       }
+@@ -2172,14 +2212,151 @@ void PhysicalHeap::EnableAccessCallbacks(uint32_t physical_address, uint32_t len
+   }
+ }
+ 
++PhysicalHeap::DataProviderCoverage PhysicalHeap::QueryDataProviderCoverage(
++    uint32_t physical_address, uint32_t length) {
++  if (!length) {
++    return DataProviderCoverage::kNone;
++  }
++  uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
++  uint64_t range_end = uint64_t(physical_address) + length;
++  uint64_t heap_end = uint64_t(physical_address_offset) + heap_size_;
++  uint64_t first = std::max(uint64_t(physical_address), uint64_t(physical_address_offset));
++  uint64_t end = std::min(range_end, heap_end);
++  if (first >= end) {
++    return DataProviderCoverage::kNone;
++  }
++  bool outside = first > physical_address || end < range_end;
++  uint32_t heap_relative_first = uint32_t(first - physical_address_offset);
++  uint32_t heap_relative_last = uint32_t(end - 1 - physical_address_offset);
++  auto global_lock = global_critical_region_.Acquire();
++  uint32_t accessible = 0, inaccessible = 0;
++  for (uint32_t guest_page = heap_relative_first >> page_size_shift_;
++       guest_page <= (heap_relative_last >> page_size_shift_); ++guest_page) {
++    if (guest_page < page_table_.size() &&
++        ToPageAccess(page_table_[guest_page].current_protect) !=
++            rex::memory::PageAccess::kNoAccess) {
++      ++accessible;
++    } else {
++      ++inaccessible;
++    }
++  }
++  if (!accessible) {
++    return DataProviderCoverage::kNone;
++  }
++  return inaccessible || outside ? DataProviderCoverage::kPartial : DataProviderCoverage::kAll;
++}
++
++bool PhysicalHeap::EnableDataProviders(uint32_t physical_address, uint32_t length) {
++  uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
++  if (physical_address < physical_address_offset) {
++    if (physical_address_offset - physical_address >= length) {
++      return false;
++    }
++    length -= physical_address_offset - physical_address;
++    physical_address = physical_address_offset;
++  }
++  uint32_t heap_relative_address = physical_address - physical_address_offset;
++  if (heap_relative_address >= heap_size_ || !length) {
++    return false;
++  }
++  length = std::min(length, heap_size_ - heap_relative_address);
++  uint32_t system_page_first = (heap_relative_address + host_address_offset()) / system_page_size_;
++  uint32_t system_page_last = std::min(
++      (heap_relative_address + length - 1 + host_address_offset()) / system_page_size_,
++      system_page_count_ - 1);
++  uint8_t* protect_base = membase_ + heap_base_;
++  bool any = false;
++  uint32_t protect_first = UINT32_MAX;
++  auto global_lock = global_critical_region_.Acquire();
++  for (uint32_t i = system_page_first; i <= system_page_last + 1; ++i) {
++    bool protect_page = false;
++    if (i <= system_page_last) {
++      SystemPageFlagsBlock& block = system_page_flags_[i >> 6];
++      uint64_t bit = uint64_t(1) << (i & 63);
++      uint32_t guest_page_number =
++          rex::sat_sub(i * system_page_size_, host_address_offset()) >> page_size_shift_;
++      // Pages inaccessible to the guest stay that way: real access violations are needed there.
++      if (guest_page_number < page_table_.size() &&
++          ToPageAccess(page_table_[guest_page_number].current_protect) !=
++              rex::memory::PageAccess::kNoAccess) {
++        any = true;
++        if (!(block.has_data_provider & bit)) {
++          block.has_data_provider |= bit;
++          protect_page = true;
++        }
++      }
++    }
++    if (protect_page) {
++      if (protect_first == UINT32_MAX) {
++        protect_first = i;
++      }
++    } else if (protect_first != UINT32_MAX) {
++      rex::memory::Protect(protect_base + protect_first * system_page_size_,
++                           (i - protect_first) * system_page_size_,
++                           rex::memory::PageAccess::kNoAccess);
++      protect_first = UINT32_MAX;
++    }
++  }
++  return any;
++}
++
++void PhysicalHeap::DisableDataProviders(uint32_t physical_address, uint32_t length) {
++  uint32_t physical_address_offset = GetPhysicalAddress(heap_base_);
++  if (physical_address < physical_address_offset) {
++    if (physical_address_offset - physical_address >= length) {
++      return;
++    }
++    length -= physical_address_offset - physical_address;
++    physical_address = physical_address_offset;
++  }
++  uint32_t heap_relative_address = physical_address - physical_address_offset;
++  if (heap_relative_address >= heap_size_ || !length) {
++    return;
++  }
++  length = std::min(length, heap_size_ - heap_relative_address);
++  uint32_t system_page_first = (heap_relative_address + host_address_offset()) / system_page_size_;
++  uint32_t system_page_last = std::min(
++      (heap_relative_address + length - 1 + host_address_offset()) / system_page_size_,
++      system_page_count_ - 1);
++  uint8_t* protect_base = membase_ + heap_base_;
++  uint32_t run_first = UINT32_MAX;
++  rex::memory::PageAccess run_access = rex::memory::PageAccess::kNoAccess;
++  auto global_lock = global_critical_region_.Acquire();
++  for (uint32_t i = system_page_first; i <= system_page_last + 1; ++i) {
++    bool restore_page = false;
++    rex::memory::PageAccess page_access = rex::memory::PageAccess::kNoAccess;
++    if (i <= system_page_last) {
++      SystemPageFlagsBlock& block = system_page_flags_[i >> 6];
++      uint64_t bit = uint64_t(1) << (i & 63);
++      if (block.has_data_provider & bit) {
++        block.has_data_provider &= ~bit;
++        restore_page = true;
++        uint32_t guest_page_number =
++            rex::sat_sub(i * system_page_size_, host_address_offset()) >> page_size_shift_;
++        page_access = guest_page_number < page_table_.size()
++                          ? ToPageAccess(page_table_[guest_page_number].current_protect)
++                          : rex::memory::PageAccess::kNoAccess;
++        if ((block.notify_on_invalidation & bit) &&
++            page_access == rex::memory::PageAccess::kReadWrite) {
++          page_access = rex::memory::PageAccess::kReadOnly;
++        }
++      }
++    }
++    if (run_first != UINT32_MAX && (!restore_page || page_access != run_access)) {
++      rex::memory::Protect(protect_base + run_first * system_page_size_,
++                           (i - run_first) * system_page_size_, run_access);
++      run_first = UINT32_MAX;
++    }
++    if (restore_page && run_first == UINT32_MAX) {
++      run_first = i;
++      run_access = page_access;
++    }
++  }
++}
++
+ bool PhysicalHeap::TriggerCallbacks(std::unique_lock<std::recursive_mutex> global_lock_locked_once,
+                                     uint32_t virtual_address, uint32_t length, bool is_write,
+                                     bool unwatch_exact_range, bool unprotect) {
+-  // TODO(Triang3l): Support read watches.
+-  assert_true(is_write);
+-  if (!is_write) {
+-    return false;
+-  }
+ 
+   if (virtual_address < heap_base_) {
+     if (heap_base_ - virtual_address >= length) {
+@@ -2205,6 +2382,39 @@ bool PhysicalHeap::TriggerCallbacks(std::unique_lock<std::recursive_mutex> globa
+   uint32_t block_index_first = system_page_first >> 6;
+   uint32_t block_index_last = system_page_last >> 6;
+ 
++  // Before anything else sees or changes the pages, let the data provider write their data.
++  bool any_provided = false;
++  for (uint32_t i = block_index_first; i <= block_index_last && !any_provided; ++i) {
++    uint64_t block = system_page_flags_[i].has_data_provider;
++    if (i == block_index_first) {
++      block &= ~((uint64_t(1) << (system_page_first & 63)) - 1);
++    }
++    if (i == block_index_last && (system_page_last & 63) != 63) {
++      block &= (uint64_t(1) << ((system_page_last & 63) + 1)) - 1;
++    }
++    any_provided = block != 0;
++  }
++  if (any_provided) {
++    uint32_t provider_offset = GetPhysicalAddress(heap_base_);
++    uint32_t provider_start =
++        rex::sat_sub(system_page_first * system_page_size_, host_address_offset()) +
++        provider_offset;
++    uint32_t provider_length =
++        std::min(rex::sat_sub(system_page_last * system_page_size_ + system_page_size_,
++                              host_address_offset()) +
++                     provider_offset - provider_start,
++                 heap_size_ - (provider_start - provider_offset));
++    if (memory_->physical_memory_data_provider_) {
++      memory_->physical_memory_data_provider_(memory_->physical_memory_data_provider_context_,
++                                              provider_start, provider_length);
++    }
++    // Pages the provider had nothing for (already provided through another view).
++    DisableDataProviders(provider_start, provider_length);
++  }
++  if (!is_write) {
++    return any_provided;
++  }
++
+   // Check if watching any page, whether need to call the callback at all.
+   bool any_watched = false;
+   for (uint32_t i = block_index_first; i <= block_index_last; ++i) {
+@@ -2221,7 +2431,7 @@ bool PhysicalHeap::TriggerCallbacks(std::unique_lock<std::recursive_mutex> globa
+     }
+   }
+   if (!any_watched) {
+-    return false;
++    return any_provided;
+   }
+ 
+   // Trigger callbacks.
+@@ -2285,7 +2495,9 @@ bool PhysicalHeap::TriggerCallbacks(std::unique_lock<std::recursive_mutex> globa
+     for (uint32_t i = system_page_first; i <= system_page_last; ++i) {
+       // Check if need to allow writing to this page.
+       bool unprotect_page =
+-          (system_page_flags_[i >> 6].notify_on_invalidation & (uint64_t(1) << (i & 63))) != 0;
++          ((system_page_flags_[i >> 6].notify_on_invalidation &
++            ~system_page_flags_[i >> 6].has_data_provider) &
++           (uint64_t(1) << (i & 63))) != 0;
+       if (unprotect_page) {
+         uint32_t guest_page_number =
+             rex::sat_sub(i * system_page_size_, host_address_offset()) >> page_size_shift_;
+@@ -2323,7 +2535,8 @@ bool PhysicalHeap::TriggerCallbacks(std::unique_lock<std::recursive_mutex> globa
+     if (i == block_index_last && (system_page_last & 63) != 63) {
+       mask |= ~((uint64_t(1) << ((system_page_last & 63) + 1)) - 1);
+     }
+-    system_page_flags_[i].notify_on_invalidation &= mask;
++    // Pages awaiting a data provider stay inaccessible, and watched for when they're provided.
++    system_page_flags_[i].notify_on_invalidation &= mask | system_page_flags_[i].has_data_provider;
+   }
+ 
+   return true;

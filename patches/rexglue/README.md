@@ -15,6 +15,7 @@ git apply <path-to-this-repo>/patches/rexglue/0007-present-queue.patch
 git apply <path-to-this-repo>/patches/rexglue/0008-deferred-resolve-readbacks.patch
 git apply <path-to-this-repo>/patches/rexglue/0009-stencil-zero-tiles.patch
 git apply <path-to-this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.patch
+git apply <path-to-this-repo>/patches/rexglue/0011-resolve-readbacks-on-demand.patch
 ```
 
 `0003` is only needed for the Android (arm64) build; the Windows build works without it.
@@ -31,6 +32,7 @@ git apply <path-to-this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.pa
 | `0008-deferred-resolve-readbacks.patch` | Higher resolution scales drop below 60 fps: with `readback_resolve = full` the GPU emulation waited for the GPU after every resolve (10 to 17 times a frame), so the CPU and GPU took turns instead of working together. | Writes resolve results to guest memory, and the fences and interrupts after them, when the GPU has completed them, like the console GPU, and only waits where the command stream itself needs a value (`readback_resolve_deferred`). |
 | `0009-stencil-zero-tiles.patch` | About 1 ms of GPU time per frame at 3x resolution goes to copying stencil that is always zero: the game flips a shadow depth buffer between 1x and 4x MSAA 14 times a frame, and on NVIDIA each stencil copy takes 8 extra draws. | Tracks per EDRAM tile whether the stencil may be nonzero and skips copying it when it is all zero. |
 | `0010-wait-reg-mem-precise-sleep.patch` | At 3x resolution a frame is missed every few seconds even though the GPU has time to spare. | The command processor slept at least a millisecond while waiting for the game's per-frame handshakes, waking late; it now sleeps in 250 microsecond steps with a high-resolution timer (`wait_reg_mem_sleep_us`). |
+| `0011-resolve-readbacks-on-demand.patch` | About 15 MB of resolve results a frame (900 MB/s) are copied to guest memory, CPU time that lighter hardware can't spare. | Nearly all of it is overwritten by the next resolve before the game reads it. Implements physical memory data providers: a completed readback leaves its guest pages inaccessible, and the first access copies it in (`readback_resolve_on_demand`). |
 
 Upstream: the movie bug is [rexglue-sdk#364](https://github.com/rexglue/rexglue-sdk/issues/364);
 [rexglue-sdk#426](https://github.com/rexglue/rexglue-sdk/pull/426) includes an equivalent fix.

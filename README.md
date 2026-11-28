@@ -109,8 +109,8 @@ put your XBLA package next to it, open `NHL 3on3 Launcher.exe`, click **Set up g
 
 - Clang 20 or newer and CMake (Visual Studio Build Tools with its Clang component works)
 - ReXGlue SDK v0.10.0 with the patches in [`patches/rexglue`](patches/rexglue/README.md)
-  applied (0001–0010; `0004` fixes text at higher resolutions, and 0008–0010 keep 2x and 3x
-  at 60 fps)
+  applied (0001–0011; `0004` fixes text at higher resolutions, 0008–0010 keep 2x and 3x
+  at 60 fps, and 0011 skips copying resolve results the game never reads)
 - Your own copy of the game, which codegen reads from
 
 ### What your PC needs
@@ -141,8 +141,9 @@ These come first, in roughly this order:
    `resolve_downscale` shader from Xenia Canary), and 2x and 3x hold 60 fps in matches
    (patches 0008–0010: the GPU emulation no longer waits for the GPU after every resolve,
    skips copying stencil data that is known to be zero, and sleeps more precisely).
-2. 🚧 **Overall performance, aimed at lighter hardware.** Next is copying rendered images back
-   to the game only when it actually reads them (about 15 MB a frame is copied today).
+2. 🚧 **Overall performance, aimed at lighter hardware.** Rendered images are now copied back
+   to the game only when it actually reads them (patch 0011), which skips about 15 MB of copying
+   a frame.
 3. 🚧 **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so uncapping the
    frame rate just speeds the game up. Going above 60 needs interpolated frames or decoupling
    rendering from the logic.
