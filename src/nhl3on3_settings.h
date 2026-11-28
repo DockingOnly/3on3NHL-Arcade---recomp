@@ -1,9 +1,21 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace nhl3on3 {
+
+struct ConfigRepair {
+  std::string message;  // for the log; empty if the file needed nothing
+  bool fixed = false;   // the file was rewritten and now loads
+};
+
+// Before the runtime loads the config: a key given more than once in a table
+// (a hand edit) makes the whole file fail to load, so each such key is kept
+// once, with its last value, where it first appears. A file that loads, or
+// fails for another reason, is left alone.
+ConfigRepair RepairConfigFile(const std::filesystem::path& path);
 
 // The config file game_settings is written back to when an option changes.
 void SetConfigPath(const std::filesystem::path& path);

@@ -28,7 +28,12 @@
 #include <system_error>
 #include <vector>
 
+#include <iterator>
+#include <utility>
+
 #include <fmt/format.h>
+#include <fmt/ranges.h>
+#include <toml++/toml.hpp>
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -175,9 +180,223 @@ void Remember(uint32_t id, int32_t value) {
   WriteConfigLine(kKey, fmt::format("\"{}\"", text));
 }
 
+// --- Keys given more than once ---------------------------------------------
+// TOML forbids a key twice in one table, and the runtime then ignores the
+// whole file (license_mask too, so the game starts as the trial). Hand edits
+// do this, e.g. a line copied to the end of the file with a new value.
+
+std::string_view Trim(std::string_view s) {
+  const size_t start = s.find_first_not_of(" \t\r");
+  if (start == std::string_view::npos) {
+    return {};
+  }
+  return s.substr(start, s.find_last_not_of(" \t\r") - start + 1);
+}
+
+// Follows a value across lines: a multi-line string or array goes on until
+// its closing quotes or bracket.
+struct ValueScan {
+  enum { kNone, kBasic, kLiteral, kMultiBasic, kMultiLiteral } str = kNone;
+  int depth = 0;
+
+  bool Open() const { return str == kMultiBasic || str == kMultiLiteral || depth > 0; }
+
+  void Line(std::string_view s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+      const char c = s[i];
+      const bool triple_double = s.substr(i, 3) == "\"\"\"";
+      const bool triple_single = s.substr(i, 3) == "'''";
+      switch (str) {
+        case kMultiBasic:
+          if (c == '\\') {
+            ++i;
+          } else if (triple_double) {
+            str = kNone;
+            i += 2;
+          }
+          break;
+        case kMultiLiteral:
+          if (triple_single) {
+            str = kNone;
+            i += 2;
+          }
+          break;
+        case kBasic:
+          if (c == '\\') {
+            ++i;
+          } else if (c == '"') {
+            str = kNone;
+          }
+          break;
+        case kLiteral:
+          if (c == '\'') {
+            str = kNone;
+          }
+          break;
+        case kNone:
+          if (c == '#') {
+            return;
+          } else if (triple_double || triple_single) {
+            str = triple_double ? kMultiBasic : kMultiLiteral;
+            i += 2;
+          } else if (c == '"') {
+            str = kBasic;
+          } else if (c == '\'') {
+            str = kLiteral;
+          } else if (c == '[' || c == '{') {
+            ++depth;
+          } else if ((c == ']' || c == '}') && depth > 0) {
+            --depth;
+          }
+          break;
+      }
+    }
+    if (str == kBasic || str == kLiteral) {
+      str = kNone;  // unterminated; TOML strings end with their line
+    }
+  }
+};
+
+// `text` with each key given more than once in a table kept once: the last
+// value, in the place of the first. `repeated` gets those keys.
+std::string KeepLastOfEachKey(std::string_view text, std::vector<std::string>& repeated) {
+  std::vector<std::string_view> lines;
+  for (size_t start = 0;;) {
+    const size_t nl = text.find('\n', start);
+    lines.push_back(text.substr(start, nl == std::string_view::npos ? nl : nl - start));
+    if (nl == std::string_view::npos) {
+      break;
+    }
+    start = nl + 1;
+  }
+  struct Entry {
+    std::string table, key;
+    size_t begin, end;  // lines [begin, end)
+  };
+  std::vector<Entry> entries;
+  std::string table;
+  int table_arrays = 0;
+  for (size_t i = 0; i < lines.size();) {
+    const std::string_view t = Trim(lines[i]);
+    const size_t eq = t.find('=');
+    if (t.empty() || t[0] == '#' || (t[0] != '[' && eq == std::string_view::npos)) {
+      ++i;
+      continue;
+    }
+    if (t[0] == '[') {
+      // Each [[name]] starts a new table of its own.
+      const size_t close = t.find(']');
+      table = std::string(Trim(t.substr(0, close).substr(t.starts_with("[[") ? 2 : 1)));
+      if (t.starts_with("[[")) {
+        table += fmt::format("[{}]", table_arrays++);
+      }
+      ++i;
+      continue;
+    }
+    Entry entry{table, std::string(Trim(t.substr(0, eq))), i, i + 1};
+    ValueScan scan;
+    scan.Line(t.substr(eq + 1));
+    while (scan.Open() && entry.end < lines.size()) {
+      scan.Line(lines[entry.end++]);
+    }
+    i = entry.end;
+    entries.push_back(std::move(entry));
+  }
+  std::map<std::pair<std::string, std::string>, std::pair<size_t, size_t>> seen;  // first, last
+  for (size_t k = 0; k < entries.size(); ++k) {
+    const auto [it, inserted] =
+        seen.try_emplace({entries[k].table, entries[k].key}, std::pair{k, k});
+    it->second.second = k;
+  }
+  std::vector<const Entry*> replace(lines.size(), nullptr);
+  std::vector<bool> drop(lines.size(), false);
+  for (size_t k = 0; k < entries.size(); ++k) {
+    const Entry& e = entries[k];
+    const auto [first, last] = seen.at({e.table, e.key});
+    if (first == last) {
+      continue;
+    }
+    if (k == first) {
+      replace[e.begin] = &entries[last];
+      repeated.push_back(e.table.empty() ? e.key : fmt::format("{}.{}", e.table, e.key));
+    }
+    for (size_t l = e.begin; l < e.end; ++l) {
+      drop[l] = true;
+    }
+  }
+  std::string out;
+  bool first_line = true;
+  const auto emit = [&](std::string_view line) {
+    if (!first_line) {
+      out += '\n';
+    }
+    first_line = false;
+    out += line;
+  };
+  for (size_t l = 0; l < lines.size(); ++l) {
+    if (replace[l]) {
+      for (size_t r = replace[l]->begin; r < replace[l]->end; ++r) {
+        emit(lines[r]);
+      }
+    }
+    if (!drop[l]) {
+      emit(lines[l]);
+    }
+  }
+  return out;
+}
+
 }  // namespace
 
 namespace nhl3on3 {
+
+ConfigRepair RepairConfigFile(const std::filesystem::path& path) {
+  std::string text;
+  if (std::ifstream in(path, std::ios::binary); in) {
+    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  } else {
+    return {};
+  }
+  const std::string name = path.filename().string();
+  try {
+    (void)toml::parse(text, name);
+    return {};
+  } catch (const toml::parse_error&) {
+  }
+  std::vector<std::string> repeated;
+  const std::string fixed = KeepLastOfEachKey(text, repeated);
+  if (repeated.empty()) {
+    return {};  // some other mistake; the runtime reports it
+  }
+  try {
+    (void)toml::parse(fixed, name);
+  } catch (const toml::parse_error& err) {
+    return {fmt::format("{} gives {} more than once and has another error (line {}: {}); "
+                        "left as it is",
+                        name, fmt::join(repeated, ", "), err.source().begin.line,
+                        err.description()),
+            false};
+  }
+  const auto temp = std::filesystem::path(path).concat(".tmp");
+  {
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out || !(out << fixed)) {
+      return {fmt::format("{} gives {} more than once; could not write the fix", name,
+                          fmt::join(repeated, ", ")),
+              false};
+    }
+  }
+  std::error_code ec;
+  std::filesystem::rename(temp, path, ec);
+  if (ec) {
+    return {fmt::format("{} gives {} more than once; could not replace it: {}", name,
+                        fmt::join(repeated, ", "), ec.message()),
+            false};
+  }
+  return {fmt::format("{} gave {} more than once; kept the last value of each", name,
+                      fmt::join(repeated, ", ")),
+          true};
+}
 
 void SetConfigPath(const std::filesystem::path& path) {
   std::lock_guard lock(g_mutex);

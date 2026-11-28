@@ -42,9 +42,12 @@ class Nhl3on3App : public rex::ReXApp {
   // executable (release layout), else "game/extracted" in any parent folder (repo layout).
   // In-game options are saved to the config file (nhl3on3.toml next to the executable unless
   // given), see nhl3on3_settings.cpp.
+  // The runtime loads the config right after this, so a key given twice (which would make it
+  // ignore the whole file) is mended here; it is logged once logging is up.
   void OnConfigurePaths(rex::PathConfig& paths) override {
     nhl3on3::SetConfigPath(paths.config_path);
     config_path_ = paths.config_path;
+    config_repair_ = nhl3on3::RepairConfigFile(paths.config_path);
     if (!paths.game_data_root.empty()) {
       return;
     }
@@ -66,7 +69,13 @@ class Nhl3on3App : public rex::ReXApp {
   // or the rollback of restart-only video settings that never reached the main menu
   // (nhl3on3_video_settings.cpp).
   void OnPostInitLogging() override {
+    if (!config_repair_.message.empty()) {
+      REXLOG_WARN("[settings] {}", config_repair_.message);
+    }
     nhl3on3::StartVideoSettings(config_path_, nhl3on3::BootKeyHeld());
+    if (config_repair_.fixed) {
+      nhl3on3::SetMenuNotice("NHL3ON3.TOML HAD A SETTING TWICE: THE LAST ONE IS KEPT");
+    }
   }
 
   // Patch the front-end screens in data0.big before the runtime opens the game files (logging
@@ -105,4 +114,5 @@ class Nhl3on3App : public rex::ReXApp {
 
  private:
   std::filesystem::path config_path_;
+  nhl3on3::ConfigRepair config_repair_;
 };

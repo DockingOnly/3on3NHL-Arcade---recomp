@@ -33,6 +33,10 @@ bool BootKeyHeld();
 // "restart to apply" popup. Also notes the main menu showing.
 std::optional<std::string> VideoTextOverride(std::string_view text);
 
+// Main menu ticker text for this session, unless a video settings rollback or
+// reset already set one.
+void SetMenuNotice(std::string text);
+
 // Looks up the rows' adapter ids (once the game image is loaded).
 void MapVideoRows(const uint8_t* base);
 

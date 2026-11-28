@@ -417,6 +417,13 @@ std::optional<std::string> VideoTextOverride(std::string_view text) {
   return std::nullopt;
 }
 
+void SetMenuNotice(std::string text) {
+  std::lock_guard lock(g_mutex);
+  if (g_notice.empty()) {
+    g_notice = std::move(text);
+  }
+}
+
 void AddVideoRowTitles(std::unordered_map<std::string, std::string>& renames) {
   for (const auto& row : g_rows) {
     renames.emplace(row.borrowed_title, row.title);
