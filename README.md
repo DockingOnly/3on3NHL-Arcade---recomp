@@ -40,6 +40,7 @@ Legend: ✅ done · 🚧 work in progress
 |---|---|
 | 60 fps at native resolution | ✅ |
 | Higher internal resolution (2x and 3x at 60 fps) | ✅ |
+| Video options in the game's own menu (**Help & Options › Visual**) | ✅ |
 | Menus, intro movies and full matches | 🚧 |
 | Xbox and PlayStation controllers | 🚧 |
 | Achievements (**Achievements** menu item or **F7**, saved between sessions) | 🚧 |
@@ -60,7 +61,7 @@ text. Running the game sharper, smoother and on modern hardware is this fork's m
 | Internal resolution above 1x | Not planned (text and some textures break) | ✅ 2x and 3x hold 60 fps in matches, with correct text ([ReXGlue patches](patches/rexglue/README.md) 0004 and 0008–0010) |
 | Frame rate | Native 60 fps | 🚧 Live frame stats in the F3 overlay; working toward going above 60 |
 | DLSS / upscaling | Not on the roadmap | 🚧 Planned |
-| Resolution options | Not on the roadmap | 🚧 Planned, in game and in the launcher |
+| Resolution options | Not on the roadmap | ✅ In the game's own menu, with Upscaling, VSync, Letterbox and Texture Filtering (a launcher reset button is planned) |
 | Controller button prompts | Xbox prompts only | 🚧 Planned: prompts that match the pad you use (Xbox or PlayStation) |
 | Performance | Not on the roadmap | 🚧 The GPU emulation no longer stalls after each resolve; next is lighter hardware |
 
@@ -147,11 +148,12 @@ These come first, in roughly this order:
 3. 🚧 **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so uncapping the
    frame rate just speeds the game up. Going above 60 needs interpolated frames or decoupling
    rendering from the logic.
-4. ✅ **Video options in the game's own menu** (not in a release yet). Fullscreen, VSync,
+4. ✅ **Video options in the game's own menu** (since 0.1.0-prealpha.6). Fullscreen, VSync,
    Letterbox, Texture Filtering, Resolution and Upscaling are rows under **Help & Options ›
    Visual**, so they work the same on PC and Android and with a controller, and the power-up
    legend that sat under the rows is gone. Changes are saved to `nhl3on3.toml`. Resolution and
-   Upscaling are marked "(restart)", and leaving the screen after changing one says to restart.
+   Upscaling are marked "(restart)", and leaving the settings after changing one (from Help &
+   Options, the pause menu or a match setup) says to restart.
    If a new setting stops the game from reaching the main menu, the next start puts the old
    values back; holding Shift (or LB + RB) while the game starts resets every video setting.
 5. 🚧 **DLSS** (and possibly other upscalers) on supported GPUs.
