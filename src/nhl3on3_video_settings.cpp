@@ -89,9 +89,13 @@ std::atomic<bool> g_mapped{false};
 std::function<void(std::function<void()>)> g_ui_thread;
 
 // DYNASTY_WAIVER_POPUPS, never listed: the settings screen reads it when the
-// player leaves, as 1 while a restart setting has changed.
+// player leaves, as 1 while a restart setting has changed that the player was
+// not yet told about. Setting it to 1 means they were told (the popup shows).
 constexpr uint32_t kRestartQueryScriptId = 75;
 uint32_t g_restart_query_adapter = 0xFFFFFFFF;
+// Each row's pending choice when the player was last told; changing one again
+// tells them again.
+std::vector<int32_t> g_restart_told;
 
 std::filesystem::path g_pending_path;
 // The main menu's ticker text this session, after a rollback or a reset.
@@ -208,6 +212,15 @@ bool RestartPending() {
   return false;
 }
 
+// Caller holds g_mutex.
+std::vector<int32_t> PendingChoices() {
+  std::vector<int32_t> choices;
+  for (const auto& row : g_rows) {
+    choices.push_back(row.pending);
+  }
+  return choices;
+}
+
 std::string Unquote(std::string value) {
   if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
     value = value.substr(1, value.size() - 2);
@@ -292,7 +305,7 @@ bool GetVideoSetting(const uint8_t* base, uint32_t id, int32_t& value) {
   std::lock_guard lock(g_mutex);
   MapOnce(base);
   if (id == g_restart_query_adapter && id != kNoRow) {
-    value = RestartPending() ? 1 : 0;
+    value = RestartPending() && PendingChoices() != g_restart_told ? 1 : 0;
     return true;
   }
   const Row* row = Find(base, id);
@@ -309,6 +322,9 @@ bool SetVideoSetting(const uint8_t* base, uint32_t id, int32_t value) {
     std::lock_guard lock(g_mutex);
     MapOnce(base);
     if (id == g_restart_query_adapter && id != kNoRow) {
+      if (value) {
+        g_restart_told = PendingChoices();
+      }
       return true;
     }
     Row* row = Find(base, id);

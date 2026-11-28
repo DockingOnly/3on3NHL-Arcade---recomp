@@ -989,15 +989,23 @@ VISUAL_ROW_FUNCTIONS = {
         (0x6294, 0x62B4, "a302a95ab901a22c52a2315ab901a22c52a302095ab901a22c52b503a22d403e"),
         None),
 }
-# goToPreviousScreen: the storage device check, the "device has changed" popup
-# it leads to, and the save path otherwise. RESTART_QUERY is the eSetting the
-# check reads instead (DYNASTY_WAIVER_POPUPS).
-LEAVE_CHECK, LEAVE_POPUP, LEAVE_SAVE = 0x1B18, 0x1B4C, 0x1B8C
+# goToPreviousScreen (leaving the settings screen). LEAVE_START: its trace
+# and the first test of the context dispatch (Play Now), which runs on to
+# LEAVE_DISPATCH. Contexts without a branch of their own (Help & Options, the
+# pause menu, ...) go to LEAVE_DEFAULT: the save-group test, LEAVE_CHECK (the
+# storage device check), LEAVE_POPUP ("device has changed", OK then the
+# function at LEAVE_POPUP_CALLBACK), LEAVE_SAVE, and LEAVE_NO_SAVE
+# (reallyGoBackScreen() when there is no save group: the pause menu).
+# RESTART_QUERY is the eSetting the patch reads instead (DYNASTY_WAIVER_POPUPS).
+LEAVE_START, LEAVE_DISPATCH = 0x18BC, 0x18DC
+LEAVE_PLAY_NOW = 0x1984
+LEAVE_DEFAULT, LEAVE_CHECK, LEAVE_POPUP, LEAVE_SAVE = 0x1AF8, 0x1B18, 0x1B4C, 0x1B8C
+LEAVE_POPUP_CALLBACK, LEAVE_NO_SAVE, LEAVE_END = 0x1B74, 0x1BB0, 0x1BBC
+# The dispatch's Be a Pro test and the body it leads to; Be a Pro is not in
+# the arcade.
+LEAVE_BE_A_PRO_TEST, LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END = 0x195C, 0x1A68, 0x1AA8
+LEAVE_TRACE = "gameSettingData.goToPreviousScreen()"
 RESTART_QUERY = 75
-# The path every context without its own branch takes (Help & Options, the
-# pause menu, shootout setup): whether there is a save group to save to, and
-# reallyGoBackScreen() when there is none (the pause menu).
-LEAVE_DEFAULT, LEAVE_NO_SAVE = 0x1AF8, 0x1BB0
 # categories[VISUAL].settings = [...]; then, in Be a Pro only, push
 # POSITIONAL_INDICATORS. Be a Pro is not in the arcade, so the whole range is
 # free for the new list.
@@ -1074,36 +1082,72 @@ def patch_game_settings(apt_bytes, const_bytes):
                 expect(data, start, original)
                 chunks.append(Chunk(start, end, _new_array(elements), closed=True))
                 ranges.append((start, end))
-    # Leaving the screen (goToPreviousScreen), in the contexts without a
-    # branch of their own (LEAVE_DEFAULT): stock, with no save group (the
-    # pause menu, or an accepted invite) it goes straight to
-    # reallyGoBackScreen. Otherwise, if the profile's storage device was
-    # removed it shows "device has changed" (one button, OK, then
-    # reallyGoBackScreen), else it saves, then reallyGoBackScreen.
-    # Patched: first, whether a video setting that applies on restart changed:
-    # the unused DYNASTY_WAIVER_POPUPS reads 1 then (kRestartQueryScriptId in
-    # src/nhl3on3_video_settings.cpp), and the "device has changed" popup
-    # shows, which that file gives its "restart the game to apply" text.
-    # Then the stock save-group test, and the save without the device check.
-    # Register 3 is _global, register 2 _root.
+    # Leaving the screen (goToPreviousScreen). Stock, each context with a
+    # branch of its own (Play Now, practice, ...) just goes back; the others
+    # (LEAVE_DEFAULT), with no save group (the pause menu, or an accepted
+    # invite), go straight to reallyGoBackScreen. Otherwise, if the profile's
+    # storage device was removed, "device has changed" shows (one button, OK,
+    # then reallyGoBackScreen), else the settings are saved, then
+    # reallyGoBackScreen.
+    # Patched: first, in every context, whether a video setting that applies
+    # on restart changed that the player was not told about: the unused
+    # DYNASTY_WAIVER_POPUPS reads 1 then (kRestartQueryScriptId in
+    # src/nhl3on3_video_settings.cpp). If so, setting it to 1 marks them told,
+    # and the "device has changed" popup shows, which that file gives its
+    # "restart the game to apply" text; its OK runs goToPreviousScreen again,
+    # which now leaves as stock, saving included. LEAVE_DEFAULT then has no
+    # device check.
+    # The query takes the place of the trace (whose pool string becomes the
+    # callback's name) and of the Play Now test, which moves to the Be a Pro
+    # body; the Be a Pro test leads to LEAVE_DEFAULT instead.
+    # Register 3 is _global, register 2 _parent.
+    expect(data, LEAVE_START, "a3012c26b903af568700000000000000b903af0faf57af7c669d0000000000a8")
+    expect(data, LEAVE_BE_A_PRO_TEST, "b900b903af0faf57af7f669d000000fc")
+    expect(data, LEAVE_BE_A_PRO, "59a20140870000000000000417b904a30133734fb903afeaaf1fa301344eb904"
+                                 "b502b903af2eaf6ab2efa3011f1c5ab903af2eaff0a3012f5d99000000000114")
     expect(data, LEAVE_DEFAULT, "ae5cb5ff49124c129d0000000000000817b902a3012d4e12129d000000000098")
     expect(data, LEAVE_CHECK, "59b903af63a26452870000000000000517b905b5ff49124c129d00000000000e"
                               "17b9055ab903a301364ea3013752129d00000040")
+    expect(data, LEAVE_POPUP_CALLBACK, "a3013d1c")
     expect(data, LEAVE_NO_SAVE, "59a3013d5b99")
-    chunks.append(Chunk(LEAVE_DEFAULT, LEAVE_POPUP, [
-        ("pushByte", RESTART_QUERY),
-        ("pushRegister", 3), ("getNamedMember", "Settings"), ("getNamedMember", "eCategory"),
-        ("getNamedMember", "VISUAL"),
-        ("pushByte", 2), ("pushRegister", 3), ("pushConst", "ION_Settings"), ("getMember",),
+    rename_pool_string(consts, apt, pool_at, LEAVE_TRACE, "goToPreviousScreen")
+    pool[pool_index(pool, LEAVE_TRACE)] = repr("goToPreviousScreen")
+    visual = [("pushRegister", 3), ("getNamedMember", "Settings"), ("getNamedMember", "eCategory"),
+              ("getNamedMember", "VISUAL")]
+    chunks.append(Chunk(LEAVE_START, LEAVE_DISPATCH, [
+        ("pushByte", RESTART_QUERY), *visual,
+        ("pushByte", 2), ("pushRegister", 3), ("getNamedMember", "ION_Settings"),
         ("pushConst", "GetCurrentSettingValue"), ("callMethod",),
-        ("branchIfTrue", LEAVE_POPUP),
+        ("branchIfTrue", "tell_restart"),
+        ("jump", LEAVE_BE_A_PRO),
+    ]))
+    chunks.append(Chunk(LEAVE_BE_A_PRO_TEST, LEAVE_BE_A_PRO_TEST + 16, [
+        ("pushRegister", 0), ("pushRegister", 3), ("getNamedMember", "Settings"),
+        ("getNamedMember", "eContext"), ("getNamedMember", "FROM_BE_A_PRO_FLOW"),
+        ("strictEquals",), ("branchIfTrue", LEAVE_DEFAULT),
+    ]))
+    chunks.append(Chunk(LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END, [
+        ("pushRegister", 3), ("getNamedMember", "_gGameSettingContext"), ("storeRegister", 0),
+        ("pushRegister", 3), ("getNamedMember", "Settings"), ("getNamedMember", "eContext"),
+        ("getNamedMember", "FROM_PLAY_NOW_FLOW"), ("strictEquals",),
+        ("branchIfTrue", LEAVE_PLAY_NOW),
+        ("jump", LEAVE_DISPATCH),
+    ]))
+    chunks.append(Chunk(LEAVE_DEFAULT, LEAVE_POPUP, [
         ("pushValueOfVar", "m_saveGroup"), ("pushByte", -1), ("equals2",),
         ("branchIfTrue", LEAVE_NO_SAVE),
         ("pushRegister", 2), ("pushConst", "m_bInviteAccepted"), ("getMember",),
         ("branchIfTrue", LEAVE_NO_SAVE),
         ("jump", LEAVE_SAVE),
+        ("label", "tell_restart"),
+        ("pushOne",), ("pushByte", RESTART_QUERY), *visual,
+        ("pushByte", 3), ("pushRegister", 3), ("getNamedMember", "ION_Settings"),
+        ("pushConst", "SetCurrentSettingValue"), ("callMethodPop",),
     ]))
-    ranges.append((LEAVE_DEFAULT, LEAVE_POPUP + 0x40))
+    chunks.append(Chunk(LEAVE_POPUP_CALLBACK, LEAVE_POPUP_CALLBACK + 3,
+                        [("pushConst", "goToPreviousScreen")]))
+    ranges += [(LEAVE_START, LEAVE_DISPATCH + 0x10), (LEAVE_BE_A_PRO_TEST, LEAVE_BE_A_PRO_TEST + 0x20),
+               (LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END), (LEAVE_DEFAULT, LEAVE_END)]
     assemble(data, chunks, pool)
     return bytes(data), ranges, pool_at, bytes(consts)
 
