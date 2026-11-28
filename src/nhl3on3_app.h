@@ -16,6 +16,7 @@
 #include <rex/ui/ui_event.h>
 
 #include "kernel_stubs.h"
+#include "nhl3on3_achievements.h"
 #include "nhl3on3_frame_rate.h"
 #include "nhl3on3_settings.h"
 #include "nhl3on3_ui_patch.h"
@@ -102,6 +103,9 @@ class Nhl3on3App : public rex::ReXApp {
     nhl3on3::SetUiThreadCaller(
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); });
   }
+
+  // The runtime has read the title's achievements and the saved unlocks by now.
+  void OnPreLaunchModule() override { nhl3on3::StartAchievements(); }
 
   // Other hooks available for customization:
   // void OnLoadXexImage(std::string& xex_image) override {}
