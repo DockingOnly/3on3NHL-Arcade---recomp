@@ -45,7 +45,6 @@ Legend: ✅ done · 🚧 work in progress
 | Xbox and PlayStation controllers | 🚧 |
 | Achievements (**Achievements** menu item or **F7**, saved between sessions) | 🚧 |
 | Launcher that builds the game from your own copy (in the pre-alpha releases) | 🚧 |
-| Android (arm64) build | 🚧 |
 
 <p align="center"><img src="docs/images/main-menu.jpg" alt="Main menu" width="720"></p>
 
@@ -106,12 +105,12 @@ put your XBLA package next to it, open `NHL 3on3 Launcher.exe`, click **Set up g
 
 ### Option B: build this fork
 
-[BUILDING.md](BUILDING.md) covers the Windows and Android builds. In short, you need:
+[BUILDING.md](BUILDING.md) covers the Windows build. In short, you need:
 
 - Clang 20 or newer and CMake (Visual Studio Build Tools with its Clang component works)
 - ReXGlue SDK v0.10.0 with the patches in [`patches/rexglue`](patches/rexglue/README.md)
-  applied (0001–0011; `0004` fixes text at higher resolutions, 0008–0010 keep 2x and 3x
-  at 60 fps, and 0011 skips copying resolve results the game never reads)
+  applied (0001, 0002 and 0004–0011; `0004` fixes text at higher resolutions, 0008–0010
+  keep 2x and 3x at 60 fps, and 0011 skips copying resolve results the game never reads)
 - Your own copy of the game, which codegen reads from
 
 ### What your PC needs
@@ -150,12 +149,12 @@ These come first, in roughly this order:
    rendering from the logic.
 4. ✅ **Video options in the game's own menu** (since 0.1.0-prealpha.6). Fullscreen, VSync,
    Letterbox, Texture Filtering, Resolution and Upscaling are rows under **Help & Options ›
-   Visual**, so they work the same on PC and Android and with a controller, and the power-up
-   legend that sat under the rows is gone. Changes are saved to `nhl3on3.toml`. Resolution and
-   Upscaling are marked "(restart)", and leaving the settings after changing one (from Help &
-   Options, the pause menu or a match setup) says to restart.
-   If a new setting stops the game from reaching the main menu, the next start puts the old
-   values back; holding Shift (or LB + RB) while the game starts resets every video setting.
+   Visual**, so they work with a controller, and the power-up legend that sat under the rows
+   is gone. Changes are saved to `nhl3on3.toml`. Resolution and Upscaling are marked
+   "(restart)", and leaving the settings after changing one (from Help & Options, the pause
+   menu or a match setup) says to restart. If a new setting stops the game from reaching the
+   main menu, the next start puts the old values back; holding Shift (or LB + RB) while the
+   game starts resets every video setting.
 5. 🚧 **DLSS** (and possibly other upscalers) on supported GPUs.
 6. 🚧 **Controller-aware button prompts** that show Xbox or PlayStation buttons to match the
    connected pad.
@@ -193,8 +192,7 @@ Current rosters built into the game rather than installed as a mod:
 - 🚧 **Launcher:** mod install and selection, an achievements page that works without starting
   the game, update checks, and a **Reset video settings** button. Other settings move into the
   game's own menu (see milestone 4).
-- 🚧 **Android:** a first-run importer for the XBLA package to replace the current `adb push`
-  steps.
+- 🚧 **Platforms:** Windows is the focus. Linux support may follow later.
 
 ---
 

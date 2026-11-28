@@ -35,13 +35,7 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_request_wait.cpp
 )
 
-if(ANDROID)
-    # SDL's Java activity loads the app as a shared library (libmain.so) and
-    # calls its SDL_main entry point. OUTPUT_NAME must match the library the
-    # activity's getLibraries() override requests (see android/ app project).
-    add_library(nhl3on3 SHARED ${NHL3ON3_SOURCES})
-    set_target_properties(nhl3on3 PROPERTIES OUTPUT_NAME main)
-elseif(WIN32)
+if(WIN32)
     add_executable(nhl3on3 WIN32 ${NHL3ON3_SOURCES})
 else()
     add_executable(nhl3on3 ${NHL3ON3_SOURCES})
@@ -49,7 +43,7 @@ endif()
 
 rexglue_setup_target(nhl3on3 GPU_PLUGINS xenos)
 
-# Online play uses Winsock on Windows; BSD sockets are in libc on Linux/Android.
+# Online play uses Winsock on Windows; BSD sockets are in libc on Linux.
 if(WIN32)
     target_link_libraries(nhl3on3 PRIVATE ws2_32 dbghelp)
 endif()
