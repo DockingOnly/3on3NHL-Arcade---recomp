@@ -1,0 +1,88 @@
+# Roadmap
+
+The README's milestones and planned work as one checklist, with where each item stands as of
+`56f9648` (Nov 28, 2026) on `release/0.1.0-prealpha`. The latest release is
+v0.1.0-prealpha.6, so anything marked 🟡 is in the code but not in a release yet, or not finished.
+
+Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
+
+## Graphics and performance
+
+This fork's main goal: running the game sharper, smoother and on modern hardware.
+
+- ✅ **Higher internal resolution.** 2x and 3x show correct text and hold 60 fps in matches
+  (ReXGlue patches 0004 and 0008–0010), since 0.1.0-prealpha.4.
+- 🟡 **Overall performance, aimed at lighter hardware.** Patch 0011 copies rendered images back
+  to the game only when it reads them (about 15 MB less copying a frame). Not released yet.
+- ⬜ **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so this needs
+  interpolated frames or rendering decoupled from the logic.
+- ✅ **Video options in the game's own menu** (Help & Options › Visual), since
+  0.1.0-prealpha.6: Fullscreen, VSync, Letterbox, Texture Filtering, Resolution and Upscaling,
+  saved to `nhl3on3.toml`, with a restart prompt (also from the pause menu and match setup), a
+  rollback and a boot key to reset them.
+- ⬜ **DLSS** (and possibly other upscalers) on supported GPUs.
+- ⬜ **Controller-aware button prompts** that show Xbox or PlayStation buttons to match the pad.
+
+## Achievements
+
+- ✅ **The 12 achievements (200G)** load from the game's own data, with names, descriptions
+  and icons. Unlocks are saved to `Documents\nhl3on3\achievements\` and kept between sessions.
+  The game's **Achievements** menu item and **F7** open the overlay; an unlock shows a toast.
+- ✅ **Logging** (`src/nhl3on3_achievements.cpp`): what is earned at startup, and every award
+  the game makes, so a tester's log shows where an unlock went missing.
+- ⬜ **Confirm an unlock earned in a real match.** The path from the game to the save is traced
+  and the save and toast are tested, but no achievement has been earned in play yet.
+- ⬜ **Larger overlay and toast on high-resolution screens.** They follow Windows display
+  scaling, like all of the runtime's overlays, so they are small at 4K at 100%.
+
+## Online play
+
+The game's online mode used Xbox Live sign-in plus EA's Blaze servers, both of which are gone.
+The plan is to report a signed-in profile to the game and point it at a community server.
+
+- 🟡 **Report a signed-in Xbox LIVE profile and emulate XNet** (`src/nhl3on3_net.cpp`). Off in
+  releases (`online = false` in `nhl3on3.toml`).
+- 🟡 **Matchmaking and gameplay through a community server:** a tunnel client, a lockstep relay
+  (`src/nhl3on3_lockstep_relay.cpp`) and a team lobby (`src/nhl3on3_team_lobby.cpp`), using
+  `nhl3on3-turtle.fly.dev` by default, so no port forwarding is needed. Ported from
+  startupandhold/3on3ArcadeRecomp (MIT), which reports a full 1v1 played end to end.
+- ⬜ **Team play screens.** Upstream's Select Sides and Starting Lineups patches wait for the
+  team lobby to answer their requests.
+- ⬜ **Earnable online achievements.** *Let's Play* (play an online game) and *Team Player*
+  (play a quick ranked match with 2 guests).
+- ⬜ **Ship it.** Update the README's feature table and Online section, and release.
+
+## 2026-27 edition
+
+Current rosters built into the game rather than installed as a mod.
+
+- 🟡 **2026-27 rosters by default** for the 43 arcade-star slots, shipped as a `roster.json`.
+  The loader is written (`src/nhl3on3_roster.cpp`, `ApplyRoster`) but not called at startup
+  yet, and the tools are in `tools/` (`roster_mod.py`, `roster_apply.py`,
+  `fetch_roster_facts.py`, `extract_portraits.py`). No roster pack exists yet.
+- ⬜ **Classic 2008-09 rosters** as a menu option (applies on restart).
+- ⬜ **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, plus Seattle and Vegas.
+- ⬜ **Portraits** from openly licensed photos (credited), with a neutral silhouette fallback.
+- ⬜ **Secret players** unlocked with a controller code, an achievement or a number of wins.
+
+## Carried over from upstream
+
+- ✅ **Menu patching and saved options:** the front-end patcher (`tools/ui_mod.py`, applied to
+  your copy at startup), options saved to `nhl3on3.toml`, and **Quit Game** as the main
+  menu's last item.
+- ⬜ **Mods:** custom rosters, new team logos and artwork, more than the original 43 selectable
+  players, and new uses for the Xbox Live menu. Mods contain only changes applied to your own
+  copy, never EA's files.
+
+## Launcher
+
+- ✅ Sets the game up from your XBLA package (in the pre-alpha releases).
+- ⬜ Installing and choosing mods.
+- ⬜ An achievements page that works without starting the game.
+- ⬜ Update checks for new releases.
+- ⬜ A **Reset video settings** button. Other settings move into the game's own menu.
+
+## Platforms
+
+- Windows is the focus. Android is dropped.
+- ⬜ Linux support, possibly later.
