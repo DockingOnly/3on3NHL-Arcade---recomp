@@ -1,0 +1,452 @@
+From: 3on3NHL-recomp
+Subject: [PATCH] Log the frame rate and where the frame time goes
+
+A log from a tester's machine said nothing about why the game ran slowly there.
+Every gpu_perf_log_seconds (default 5, 0 = off), the command processor now logs
+one line at a guest frame swap:
+
+- frames per second and the longest frame,
+- the resolution scale,
+- how busy the host GPU was with emulation submissions (a timestamp query at
+  the beginning and the end of each submission, read once it has completed),
+  and its time per frame,
+- how the command processor thread spent its time: working, waiting for the
+  GPU (fence waits, and waiting while results the guest waits for are queued
+  behind GPU work), or waiting for the game (no commands, or WAIT_REG_MEM for
+  a value the guest CPU writes),
+- a guess at what limits the frame rate, when it is below 57 fps.
+
+Painting and presenting (their own queue with 0007) are not included in the
+GPU time. Backends other than D3D12 log "GPU time not measured".
+
+---
+diff --git a/include/rex/graphics/command_processor.h b/include/rex/graphics/command_processor.h
+index a856373d..425a2b91 100644
+--- a/include/rex/graphics/command_processor.h
++++ b/include/rex/graphics/command_processor.h
+@@ -202,6 +202,24 @@ class CommandProcessor {
+   }
+   void StoreGuestVisible32(uint32_t physical_address, uint32_t value);
+ 
++  // Performance log (gpu_perf_log_seconds): where the frame time goes, logged every few seconds so
++  // a log from someone else's machine shows what limits the frame rate there. Backends add the
++  // time the command processor thread blocks on host GPU fences, and measure the GPU time of their
++  // submissions.
++  std::atomic<uint64_t> perf_fence_wait_ns_{0};
++  // Returns and resets the host GPU time of the submissions completed since the last call, in
++  // nanoseconds, or UINT64_MAX if the backend doesn't measure it.
++  virtual uint64_t TakePerfGpuBusyNs() { return UINT64_MAX; }
++  // Whether guest-visible results (that the guest may be waiting for) are queued behind host GPU
++  // work.
++  virtual bool HasQueuedGuestVisibleWrites() const { return false; }
++  virtual uint32_t GetPerfResolutionScale() const { return 1; }
++  static uint64_t PerfNowNs();
++  // Accounts a wait of the command processor thread that began at start_ns, when
++  // perf_fence_wait_ns_ was fence_wait_start_ns: fence waits inside it are already counted, the
++  // rest is waiting for the GPU if guest-visible results were queued, otherwise for the game.
++  void AddPerfWait(uint64_t start_ns, uint64_t fence_wait_start_ns, bool for_gpu_results);
++
+   uint32_t ExecutePrimaryBuffer(uint32_t start_index, uint32_t end_index);
+   virtual void OnPrimaryBufferEnd() {}
+   void ExecuteIndirectBuffer(uint32_t ptr, uint32_t length);
+@@ -311,6 +329,17 @@ class CommandProcessor {
+   const char* legacy_readback_memexport_cvar_name_ = nullptr;
+ 
+  private:
++  // Called on every guest frame swap.
++  void UpdatePerfLog();
++  // The window being measured; perf_window_start_ns_ 0 if none yet.
++  uint64_t perf_window_start_ns_ = 0;
++  uint64_t perf_last_swap_ns_ = 0;
++  uint32_t perf_frames_ = 0;
++  uint64_t perf_worst_frame_ns_ = 0;
++  uint64_t perf_wait_game_ns_ = 0;
++  uint64_t perf_wait_gpu_results_ns_ = 0;
++  uint64_t perf_window_fence_wait_start_ns_ = 0;
++
+   reg::DC_LUT_30_COLOR gamma_ramp_256_entry_table_[256] = {};
+   reg::DC_LUT_PWL_DATA gamma_ramp_pwl_rgb_[128][3] = {};
+   uint32_t gamma_ramp_rw_component_ = 0;
+diff --git a/include/rex/graphics/d3d12/command_processor.h b/include/rex/graphics/d3d12/command_processor.h
+index 78b3380d..fb67f641 100644
+--- a/include/rex/graphics/d3d12/command_processor.h
++++ b/include/rex/graphics/d3d12/command_processor.h
+@@ -382,6 +382,12 @@ class D3D12CommandProcessor : public CommandProcessor {
+   static void LazyReadbackDataProviderThunk(void* context, uint32_t physical_address,
+                                             uint32_t length);
+   bool PollGuestVisibleWrites() override;
++  bool HasQueuedGuestVisibleWrites() const override { return !deferred_guest_writes_.empty(); }
++  uint64_t TakePerfGpuBusyNs() override;
++  uint32_t GetPerfResolutionScale() const override;
++  // Adds the GPU time of the completed submissions in (completed_before, completed] to
++  // perf_gpu_busy_ns_.
++  void AccumulatePerfGpuBusy(uint64_t completed_before, uint64_t completed);
+   bool QueueGuestVisibleWrite(const GuestVisibleWrite& write) override;
+   bool PeekQueuedGuestRegister(uint32_t index, uint32_t& value) const override;
+   bool PeekQueuedGuestMemory32(uint32_t physical_address, uint32_t& value) const override;
+@@ -485,6 +491,16 @@ class D3D12CommandProcessor : public CommandProcessor {
+   uint64_t queue_operations_since_submission_fence_last_ = 0;
+   bool queue_operations_done_since_submission_signal_ = false;
+ 
++  // gpu_perf_log_seconds: a timestamp at the beginning and the end of every submission, in a ring
++  // indexed by the submission number, resolved into a persistently mapped readback buffer and read
++  // once the submission has completed.
++  static constexpr uint32_t kPerfTimestampSubmissions = 4096;
++  Microsoft::WRL::ComPtr<ID3D12QueryHeap> perf_timestamp_heap_;
++  Microsoft::WRL::ComPtr<ID3D12Resource> perf_timestamp_buffer_;
++  const uint64_t* perf_timestamp_mapping_ = nullptr;
++  uint64_t perf_timestamp_frequency_ = 0;
++  std::atomic<uint64_t> perf_gpu_busy_ns_{0};
++
+   bool frame_open_ = false;
+   // Guest frame index, since some transient resources can be reused across
+   // submissions. Values updated in the beginning of a frame.
+diff --git a/include/rex/graphics/flags.h b/include/rex/graphics/flags.h
+index 2cf24c4c..2f493022 100644
+--- a/include/rex/graphics/flags.h
++++ b/include/rex/graphics/flags.h
+@@ -18,6 +18,7 @@ REXCVAR_DECLARE(bool, vsync);
+ REXCVAR_DECLARE(bool, clear_memory_page_state);
+ REXCVAR_DECLARE(bool, half_pixel_offset);
+ REXCVAR_DECLARE(bool, async_shader_compilation);
++REXCVAR_DECLARE(uint32_t, gpu_perf_log_seconds);
+ 
+ // GPU Resolution / Readback / Queries
+ REXCVAR_DECLARE(int32_t, resolution_scale);
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index d6f83e67..57f41ea4 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -61,6 +61,11 @@ REXCVAR_DEFINE_UINT32(wait_reg_mem_spin_us, 2000, "GPU",
+                       "before it starts sleeping, in microseconds. Sleeps are at least ~1 ms, "
+                       "which stalls short CPU-to-GPU handoffs; 0 sleeps immediately.");
+ 
++REXCVAR_DEFINE_UINT32(gpu_perf_log_seconds, 5, "GPU",
++                      "Every this many seconds, log the frame rate and where the frame time goes: "
++                      "host GPU busy time, and what the GPU emulation thread spent its time on "
++                      "(0 = off)");
++
+ REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
+                     "Refresh page-valid state from GPU-written memory at frame end. "
+                     "Disable for minor CPU overhead reduction, but may break memory coherency.")
+@@ -261,10 +266,15 @@ void CommandProcessor::WorkerThreadMain() {
+       // We spin here waiting for new ones, as the overhead of waiting on our
+       // event is too high.
+       PrepareForWait();
++      const uint64_t perf_wait_start_ns = PerfNowNs();
++      const uint64_t perf_fence_wait_start_ns =
++          perf_fence_wait_ns_.load(std::memory_order_relaxed);
++      bool perf_for_gpu_results = false;
+       uint32_t loop_count = 0;
+       do {
+         // The guest may be waiting for deferred results: complete them as the GPU gets there.
+         bool guest_writes_pending = PollGuestVisibleWrites();
++        perf_for_gpu_results |= guest_writes_pending;
+         // If we spin around too much, revert to a "low-power" state.
+         if (loop_count > 500) {
+           const int wait_time_ms = guest_writes_pending ? 1 : 5;
+@@ -277,6 +287,7 @@ void CommandProcessor::WorkerThreadMain() {
+         write_ptr_index = write_ptr_index_.load();
+       } while (worker_running_ && pending_fns_.empty() &&
+                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
++      AddPerfWait(perf_wait_start_ns, perf_fence_wait_start_ns, perf_for_gpu_results);
+       ReturnFromWait();
+       if (!worker_running_ || !pending_fns_.empty()) {
+         continue;
+@@ -1039,9 +1050,106 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
+   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+ 
+   ++counter_;
++  UpdatePerfLog();
+   return true;
+ }
+ 
++uint64_t CommandProcessor::PerfNowNs() {
++  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                      std::chrono::steady_clock::now().time_since_epoch())
++                      .count());
++}
++
++void CommandProcessor::AddPerfWait(uint64_t start_ns, uint64_t fence_wait_start_ns,
++                                   bool for_gpu_results) {
++  if (!perf_window_start_ns_) {
++    return;
++  }
++  uint64_t elapsed_ns = PerfNowNs() - start_ns;
++  uint64_t fence_wait_ns =
++      perf_fence_wait_ns_.load(std::memory_order_relaxed) - fence_wait_start_ns;
++  if (elapsed_ns <= fence_wait_ns) {
++    return;
++  }
++  (for_gpu_results ? perf_wait_gpu_results_ns_ : perf_wait_game_ns_) += elapsed_ns - fence_wait_ns;
++}
++
++void CommandProcessor::UpdatePerfLog() {
++  const uint32_t log_seconds = REXCVAR_GET(gpu_perf_log_seconds);
++  if (!log_seconds) {
++    perf_window_start_ns_ = 0;
++    return;
++  }
++  const uint64_t now_ns = PerfNowNs();
++  const uint64_t fence_wait_total_ns = perf_fence_wait_ns_.load(std::memory_order_relaxed);
++  if (!perf_window_start_ns_) {
++    perf_window_start_ns_ = now_ns;
++    perf_last_swap_ns_ = now_ns;
++    perf_frames_ = 0;
++    perf_worst_frame_ns_ = 0;
++    perf_wait_game_ns_ = 0;
++    perf_wait_gpu_results_ns_ = 0;
++    perf_window_fence_wait_start_ns_ = fence_wait_total_ns;
++    TakePerfGpuBusyNs();
++    return;
++  }
++  ++perf_frames_;
++  perf_worst_frame_ns_ = std::max(perf_worst_frame_ns_, now_ns - perf_last_swap_ns_);
++  perf_last_swap_ns_ = now_ns;
++  const uint64_t window_ns = now_ns - perf_window_start_ns_;
++  if (window_ns < uint64_t(log_seconds) * 1000000000) {
++    return;
++  }
++
++  const double window = double(window_ns);
++  const double fps = perf_frames_ * 1e9 / window;
++  const uint64_t gpu_busy_ns = TakePerfGpuBusyNs();
++  const uint64_t fence_wait_ns = fence_wait_total_ns - perf_window_fence_wait_start_ns_;
++  // The thread's time: waiting for the GPU (fences, and results the guest waits for), waiting for
++  // the game (no commands, or WAIT_REG_MEM for a value the guest CPU writes), the rest working.
++  const double wait_gpu_pct =
++      std::min(100.0, (fence_wait_ns + perf_wait_gpu_results_ns_) * 100.0 / window);
++  const double wait_game_pct =
++      std::min(100.0 - wait_gpu_pct, perf_wait_game_ns_ * 100.0 / window);
++  const double working_pct = std::max(0.0, 100.0 - wait_gpu_pct - wait_game_pct);
++  std::string gpu;
++  double gpu_busy_pct = -1.0;
++  if (gpu_busy_ns != UINT64_MAX) {
++    gpu_busy_pct = std::min(100.0, gpu_busy_ns * 100.0 / window);
++    gpu = fmt::format("GPU {:.0f}% busy, {:.1f} ms/frame", gpu_busy_pct,
++                      perf_frames_ ? gpu_busy_ns / 1e6 / perf_frames_ : 0.0);
++  } else {
++    gpu = "GPU time not measured";
++  }
++  // A guess for whoever reads the log; the numbers are what counts.
++  const char* verdict;
++  if (fps >= 57.0) {
++    verdict = "on pace";
++  } else if (gpu_busy_pct >= 85.0) {
++    verdict = "likely limited by the GPU";
++  } else if (working_pct >= 80.0) {
++    verdict = "likely limited by the CPU (GPU emulation thread)";
++  } else if (wait_game_pct >= 40.0) {
++    verdict = "likely limited by the CPU (game threads)";
++  } else if (wait_gpu_pct >= 40.0) {
++    verdict = "likely limited by CPU-GPU round trips";
++  } else {
++    verdict = "limit unclear";
++  }
++  REXGPU_INFO(
++      "[perf] {:.1f} fps, worst frame {:.1f} ms, {}x resolution | {} | GPU emulation thread: "
++      "{:.0f}% working, {:.0f}% waiting for the GPU, {:.0f}% waiting for the game | {}",
++      fps, perf_worst_frame_ns_ / 1e6, GetPerfResolutionScale(), gpu, working_pct, wait_gpu_pct,
++      wait_game_pct, verdict);
++
++  perf_window_start_ns_ = now_ns;
++  perf_frames_ = 0;
++  perf_worst_frame_ns_ = 0;
++  perf_wait_game_ns_ = 0;
++  perf_wait_gpu_results_ns_ = 0;
++  perf_window_fence_wait_start_ns_ = fence_wait_total_ns;
++}
++
+ bool CommandProcessor::ExecutePacketType3_INDIRECT_BUFFER(memory::RingBuffer* reader,
+                                                           uint32_t packet, uint32_t count) {
+   // indirect buffer dispatch
+@@ -1069,6 +1177,9 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+ 
+   bool matched = false;
+   bool guest_visible_synced = false;
++  uint64_t perf_wait_start_ns = 0;
++  uint64_t perf_fence_wait_start_ns = 0;
++  bool perf_for_gpu_results = false;
+   // Poll without sleeping for a short while first: the value is often written
+   // within a fraction of a millisecond, and a sleep would overshoot that.
+   const auto spin_deadline = std::chrono::steady_clock::now() +
+@@ -1117,11 +1228,16 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+         break;
+     }
+     if (!matched) {
++      if (!perf_wait_start_ns) {
++        perf_wait_start_ns = PerfNowNs();
++        perf_fence_wait_start_ns = perf_fence_wait_ns_.load(std::memory_order_relaxed);
++      }
+       // The value may depend on the guest CPU having seen earlier results.
+       if (!guest_visible_synced) {
+         guest_visible_synced = true;
+         OnGuestVisibleSync();
+       }
++      perf_for_gpu_results |= HasQueuedGuestVisibleWrites();
+       // Wait.
+       if (wait >= 0x100 && std::chrono::steady_clock::now() < spin_deadline) {
+         rex::thread::MaybeYield();
+@@ -1148,6 +1264,9 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     }
+   } while (!matched);
+ 
++  if (perf_wait_start_ns) {
++    AddPerfWait(perf_wait_start_ns, perf_fence_wait_start_ns, perf_for_gpu_results);
++  }
+   return true;
+ }
+ 
+diff --git a/src/graphics/d3d12/command_processor.cpp b/src/graphics/d3d12/command_processor.cpp
+index c040d4ae..40e0cdcf 100644
+--- a/src/graphics/d3d12/command_processor.cpp
++++ b/src/graphics/d3d12/command_processor.cpp
+@@ -892,6 +892,36 @@ bool D3D12CommandProcessor::SetupContext() {
+     return false;
+   }
+ 
++  // Submission timestamps for the performance log - optional, it says when they're unavailable.
++  perf_gpu_busy_ns_.store(0, std::memory_order_relaxed);
++  if (REXCVAR_GET(gpu_perf_log_seconds) &&
++      SUCCEEDED(direct_queue->GetTimestampFrequency(&perf_timestamp_frequency_)) &&
++      perf_timestamp_frequency_) {
++    D3D12_QUERY_HEAP_DESC perf_timestamp_heap_desc = {};
++    perf_timestamp_heap_desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
++    perf_timestamp_heap_desc.Count = kPerfTimestampSubmissions * 2;
++    D3D12_RESOURCE_DESC perf_timestamp_buffer_desc;
++    ui::d3d12::util::FillBufferResourceDesc(perf_timestamp_buffer_desc,
++                                            kPerfTimestampSubmissions * 2 * sizeof(uint64_t),
++                                            D3D12_RESOURCE_FLAG_NONE);
++    void* perf_timestamp_mapping = nullptr;
++    D3D12_RANGE perf_timestamp_read_range = {0, kPerfTimestampSubmissions * 2 * sizeof(uint64_t)};
++    if (SUCCEEDED(device->CreateQueryHeap(&perf_timestamp_heap_desc,
++                                          IID_PPV_ARGS(&perf_timestamp_heap_))) &&
++        SUCCEEDED(device->CreateCommittedResource(
++            &ui::d3d12::util::kHeapPropertiesReadback, provider.GetHeapFlagCreateNotZeroed(),
++            &perf_timestamp_buffer_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
++            IID_PPV_ARGS(&perf_timestamp_buffer_))) &&
++        SUCCEEDED(perf_timestamp_buffer_->Map(0, &perf_timestamp_read_range,
++                                              &perf_timestamp_mapping))) {
++      perf_timestamp_mapping_ = static_cast<const uint64_t*>(perf_timestamp_mapping);
++    } else {
++      REXGPU_WARN("Failed to create the GPU timestamp queries for the performance log");
++      perf_timestamp_buffer_.Reset();
++      perf_timestamp_heap_.Reset();
++    }
++  }
++
+   // Create the command list and one allocator because it's needed for a command
+   // list.
+   ID3D12CommandAllocator* command_allocator;
+@@ -1780,6 +1810,14 @@ void D3D12CommandProcessor::ShutdownContext() {
+   queue_operations_since_submission_fence_last_ = 0;
+   ui::d3d12::util::ReleaseAndNull(queue_operations_since_submission_fence_);
+ 
++  if (perf_timestamp_mapping_) {
++    D3D12_RANGE perf_timestamp_written_range = {};
++    perf_timestamp_buffer_->Unmap(0, &perf_timestamp_written_range);
++    perf_timestamp_mapping_ = nullptr;
++  }
++  perf_timestamp_buffer_.Reset();
++  perf_timestamp_heap_.Reset();
++
+   ui::d3d12::util::ReleaseAndNull(submission_fence_);
+   submission_open_ = false;
+   submission_current_ = 1;
+@@ -3445,6 +3483,46 @@ bool D3D12CommandProcessor::PollGuestVisibleWrites() {
+   return !deferred_guest_writes_.empty();
+ }
+ 
++void D3D12CommandProcessor::AccumulatePerfGpuBusy(uint64_t completed_before, uint64_t completed) {
++  if (!perf_timestamp_mapping_) {
++    return;
++  }
++  // Only submissions that were made with timestamps, and still have them in the ring.
++  completed = std::min(completed, submission_current_ - 1);
++  uint64_t first = completed_before + 1;
++  if (completed >= kPerfTimestampSubmissions) {
++    first = std::max(first, completed - kPerfTimestampSubmissions + 1);
++  }
++  if (first > completed) {
++    return;
++  }
++  uint64_t busy_ticks = 0;
++  for (uint64_t submission = first; submission <= completed; ++submission) {
++    const uint64_t* timestamps =
++        perf_timestamp_mapping_ + (submission % kPerfTimestampSubmissions) * 2;
++    uint64_t begin = timestamps[0], end = timestamps[1];
++    // A submission on one queue takes far less than a second; anything else isn't a pair from the
++    // same submission.
++    if (end > begin && end - begin < perf_timestamp_frequency_) {
++      busy_ticks += end - begin;
++    }
++  }
++  perf_gpu_busy_ns_.fetch_add(
++      uint64_t(double(busy_ticks) * 1e9 / double(perf_timestamp_frequency_)),
++      std::memory_order_relaxed);
++}
++
++uint64_t D3D12CommandProcessor::TakePerfGpuBusyNs() {
++  if (!perf_timestamp_mapping_) {
++    return UINT64_MAX;
++  }
++  return perf_gpu_busy_ns_.exchange(0, std::memory_order_relaxed);
++}
++
++uint32_t D3D12CommandProcessor::GetPerfResolutionScale() const {
++  return texture_cache_ ? texture_cache_->draw_resolution_scale_x() : 1;
++}
++
+ bool D3D12CommandProcessor::PeekQueuedGuestRegister(uint32_t index, uint32_t& value) const {
+   for (auto it = deferred_guest_writes_.crbegin(); it != deferred_guest_writes_.crend(); ++it) {
+     if (!it->readback_length && it->write.register_index == index) {
+@@ -3496,7 +3574,10 @@ void D3D12CommandProcessor::CheckSubmissionFence(uint64_t await_submission) {
+                     SUCCEEDED(queue_operations_since_submission_fence_->SetEventOnCompletion(
+                         fence_value, fence_completion_event_)))) {
+         PROFILE_CMD_BUFFER_STALL();
++        const uint64_t perf_wait_start_ns = PerfNowNs();
+         WaitForSingleObject(fence_completion_event_, INFINITE);
++        perf_fence_wait_ns_.fetch_add(PerfNowNs() - perf_wait_start_ns,
++                                      std::memory_order_relaxed);
+         queue_operations_done_since_submission_signal_ = false;
+       } else {
+         REXGPU_ERROR(
+@@ -3515,7 +3596,9 @@ void D3D12CommandProcessor::CheckSubmissionFence(uint64_t await_submission) {
+     if (SUCCEEDED(
+             submission_fence_->SetEventOnCompletion(await_submission, fence_completion_event_))) {
+       PROFILE_CMD_BUFFER_STALL();
++      const uint64_t perf_wait_start_ns = PerfNowNs();
+       WaitForSingleObject(fence_completion_event_, INFINITE);
++      perf_fence_wait_ns_.fetch_add(PerfNowNs() - perf_wait_start_ns, std::memory_order_relaxed);
+       submission_completed_ = submission_fence_->GetCompletedValue();
+     }
+   }
+@@ -3526,6 +3609,7 @@ void D3D12CommandProcessor::CheckSubmissionFence(uint64_t await_submission) {
+     // Not updated - no need to reclaim or download things.
+     return;
+   }
++  AccumulatePerfGpuBusy(submission_completed_before, submission_completed_);
+ 
+   // Reclaim command allocators.
+   while (command_allocator_submitted_first_) {
+@@ -3803,7 +3887,20 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+         command_allocator_writable_first_->command_allocator;
+     command_allocator->Reset();
+     command_list_->Reset(command_allocator, nullptr);
++    const UINT perf_timestamp_index =
++        UINT(submission_current_ % kPerfTimestampSubmissions) * 2;
++    if (perf_timestamp_mapping_) {
++      command_list_->EndQuery(perf_timestamp_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
++                              perf_timestamp_index);
++    }
+     deferred_command_list_.Execute(command_list_, command_list_1_);
++    if (perf_timestamp_mapping_) {
++      command_list_->EndQuery(perf_timestamp_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
++                              perf_timestamp_index + 1);
++      command_list_->ResolveQueryData(perf_timestamp_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP,
++                                      perf_timestamp_index, 2, perf_timestamp_buffer_.Get(),
++                                      perf_timestamp_index * sizeof(uint64_t));
++    }
+     command_list_->Close();
+     ID3D12CommandList* execute_command_lists[] = {command_list_};
+     direct_queue->ExecuteCommandLists(1, execute_command_lists);

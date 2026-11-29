@@ -16,6 +16,7 @@ git apply <path-to-this-repo>/patches/rexglue/0009-stencil-zero-tiles.patch
 git apply <path-to-this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.patch
 git apply <path-to-this-repo>/patches/rexglue/0011-resolve-readbacks-on-demand.patch
 git apply <path-to-this-repo>/patches/rexglue/0012-overlay-scale.patch
+git apply <path-to-this-repo>/patches/rexglue/0013-perf-log.patch
 ```
 
 There is no `0003`: it added Android support, which this port no longer has.
@@ -33,6 +34,7 @@ There is no `0003`: it added Android support, which this port no longer has.
 | `0010-wait-reg-mem-precise-sleep.patch` | At 3x resolution a frame is missed every few seconds even though the GPU has time to spare. | The command processor slept at least a millisecond while waiting for the game's per-frame handshakes, waking late; it now sleeps in 250 microsecond steps with a high-resolution timer (`wait_reg_mem_sleep_us`). |
 | `0011-resolve-readbacks-on-demand.patch` | About 15 MB of resolve results a frame (900 MB/s) are copied to guest memory, CPU time that lighter hardware can't spare. | Nearly all of it is overwritten by the next resolve before the game reads it. Implements physical memory data providers: a completed readback leaves its guest pages inaccessible, and the first access copies it in (`readback_resolve_on_demand`). |
 | `0012-overlay-scale.patch` | At 4K with 100% Windows display scaling the overlays (achievements list and pop-ups, console, debug) are tiny: a 640-pixel window with a 10-pixel font. | They were sized by display scaling alone. ImGui now works in units of the display scaling or, if larger, whole multiples of 1080 lines of window height (2x at 4K), with fonts rasterized at that size so text stays sharp. `ui_scale` overrides it (0 = automatic). |
+| `0013-perf-log.patch` | A log from a slow machine doesn't say what limits the frame rate there (on a tester's RTX 3070 at 2x it fell to 30 fps). | Every `gpu_perf_log_seconds` (default 5, 0 = off) logs a `[perf]` line: fps, worst frame, resolution scale, host GPU busy time and time per frame (timestamp queries around each submission), how the GPU emulation thread split its time between working, waiting for the GPU and waiting for the game, and a guess at the limit when below 57 fps. |
 
 Upstream: the movie bug is [rexglue-sdk#364](https://github.com/rexglue/rexglue-sdk/issues/364);
 [rexglue-sdk#426](https://github.com/rexglue/rexglue-sdk/pull/426) includes an equivalent fix.
