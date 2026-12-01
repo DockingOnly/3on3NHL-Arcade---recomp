@@ -21,6 +21,9 @@ execute_unclipped_draw_vs_on_cpu = true
 # --- Front end (ported from 3on3ArcadeRecomp) ---
 # Skip the EA Sports intro movie at boot.
 skip_intro = false
+# Button prompts in the menus: "auto" shows PlayStation buttons when a PlayStation controller
+# is connected as the game starts, "xbox" or "playstation" always shows those.
+button_prompts = "auto"
 # Options changed in the game's menus (camera, volumes, rules, ...) are kept between sessions:
 # the game writes them to a game_settings line at the end of this file. Delete that line to go
 # back to the game's defaults, or set restore_game_settings = false to stop saving them.

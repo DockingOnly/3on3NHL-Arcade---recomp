@@ -61,7 +61,7 @@ text. Running the game sharper, smoother and on modern hardware is this fork's m
 | Frame rate | Native 60 fps | 🚧 Live frame stats in the F3 overlay; working toward going above 60 |
 | DLSS / upscaling | Not on the roadmap | 🚧 Planned |
 | Resolution options | Not on the roadmap | ✅ In the game's own menu, with Upscaling, VSync, Letterbox and Texture Filtering (a launcher reset button is planned) |
-| Controller button prompts | Xbox prompts only | 🚧 Planned: prompts that match the pad you use (Xbox or PlayStation) |
+| Controller button prompts | Xbox prompts only | ✅ PlayStation prompts when a PlayStation pad is connected at startup (`button_prompts`) |
 | Performance | Not on the roadmap | 🚧 The GPU emulation no longer stalls after each resolve; next is lighter hardware |
 
 ---
@@ -160,8 +160,11 @@ These come first, in roughly this order:
    main menu, the next start puts the old values back; holding Shift (or LB + RB) while the
    game starts resets every video setting.
 5. 🚧 **DLSS** (and possibly other upscalers) on supported GPUs.
-6. 🚧 **Controller-aware button prompts** that show Xbox or PlayStation buttons to match the
-   connected pad.
+6. ✅ **Controller-aware button prompts:** with a PlayStation controller connected when the
+   game starts, the menus show cross, circle, square, triangle, L1/R1/L2/R2, L/R and L3/R3
+   for the sticks, Options, Create and a home button, and the PS3 controller art left on
+   the disc (controls diagram, controller icons, help screen) (`button_prompts = "auto"`,
+   `"xbox"` or `"playstation"` in `nhl3on3.toml`).
 
 ### 2026-27 edition (planned)
 

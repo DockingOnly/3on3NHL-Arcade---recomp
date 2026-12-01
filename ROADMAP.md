@@ -22,7 +22,18 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   saved to `nhl3on3.toml`, with a restart prompt (also from the pause menu and match setup), a
   rollback and a boot key to reset them.
 - ⬜ **DLSS** (and possibly other upscalers) on supported GPUs.
-- ⬜ **Controller-aware button prompts** that show Xbox or PlayStation buttons to match the pad.
+- 🟡 **Controller-aware button prompts.** With a PlayStation pad connected as the game starts
+  (or `button_prompts = "playstation"`), the face buttons, bumpers, triggers, sticks (L/R,
+  L3/R3), Start (Options), Back (Create) and Guide (a home button) are redrawn as
+  PlayStation ones (`tools/button_prompts.py`). The PS3 art left on the disc is used for the
+  controls diagram, the controller icons (`nhlcontrollers.big`, `stdcontroller.big`), the
+  loading screen's BUTTON CONTROLS (`05_warmup.big`) and How to Play's diagrams
+  (`helpscreen.big`): those movies' PS3 checks are patched, the other PS3 checks (saves,
+  input, online) are not. The controller on the "ADVANCE" banner and the other Xbox pad
+  icons are repainted or pointed at the PS3 pad. Checked in game (menus, help bar, team
+  select, lineups, loading screen, ADVANCE banner, pause menu, How to Play); How to Play's
+  skill-stick page is not checked yet. Not released yet. Still Xbox art: the D-pad, which looks alike on both pads. The choice is
+  made once at startup.
 
 ## Achievements
 

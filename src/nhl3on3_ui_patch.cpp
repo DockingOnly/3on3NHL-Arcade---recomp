@@ -12,9 +12,19 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+REXCVAR_DEFINE_STRING(button_prompts, "auto", "NHL3on3/General",
+                      "Button prompts in the menus: xbox, playstation, or auto (PlayStation "
+                      "when a PlayStation controller is connected as the game starts)");
 
 namespace nhl3on3 {
 namespace {
@@ -31,6 +41,15 @@ struct Screen {
   uint32_t crc;   // CRC-32 of the uncompressed original
   const Run* runs;
   size_t run_count;
+};
+
+// A file inside one archive entry (itself a BIG archive) replaced by a file of
+// the same size from another entry: the PlayStation prompts' controller diagram.
+struct Copy {
+  const char* entry;
+  const char* file;
+  const char* source_entry;
+  const char* source_file;
 };
 
 #include "nhl3on3_ui_patches.inc"
@@ -191,45 +210,170 @@ bool WriteFile(const std::filesystem::path& path, const void* data, size_t size)
   return bool(f);
 }
 
-std::string Version() {
-  return fmt::format("{:08X}", kPatchVersion);
+// Whether a PlayStation controller (Sony's USB vendor id) is connected, by USB
+// or Bluetooth. Raw Input lists HID devices without a window, before the
+// runtime's input starts.
+bool PlayStationPadConnected() {
+#ifdef _WIN32
+  UINT count = 0;
+  if (GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST)) != 0 || !count) {
+    return false;
+  }
+  std::vector<RAWINPUTDEVICELIST> devices(count);
+  count = GetRawInputDeviceList(devices.data(), &count, sizeof(RAWINPUTDEVICELIST));
+  if (count == UINT(-1)) {
+    return false;
+  }
+  for (UINT i = 0; i < count; ++i) {
+    if (devices[i].dwType != RIM_TYPEHID) {
+      continue;
+    }
+    RID_DEVICE_INFO info{};
+    info.cbSize = sizeof(info);
+    UINT size = sizeof(info);
+    if (GetRawInputDeviceInfoW(devices[i].hDevice, RIDI_DEVICEINFO, &info, &size) == UINT(-1)) {
+      continue;
+    }
+    // Generic Desktop page: joystick (4) or gamepad (5).
+    if (info.hid.dwVendorId == 0x054C && info.hid.usUsagePage == 1 &&
+        (info.hid.usUsage == 4 || info.hid.usUsage == 5)) {
+      return true;
+    }
+  }
+#endif
+  return false;
 }
 
-// The patched data0.big and data0.bh, or an error message.
-std::string Build(Bytes& big, Bytes& bh) {
-  const auto directory = Directory(big);
-  if (!directory) {
-    return "data0.big is not a BIG archive";
+bool UsePlayStationPrompts() {
+  const std::string choice = REXCVAR_GET(button_prompts);
+  if (choice == "playstation") {
+    return true;
   }
-  for (const Screen& screen : kScreens) {
-    size_t k = 0;
-    while (k < directory->size() && (*directory)[k].name != screen.entry) {
-      ++k;
+  if (choice == "xbox") {
+    return false;
+  }
+  if (choice != "auto") {
+    REXLOG_WARN("[ui] button_prompts = \"{}\" is not xbox, playstation or auto; using auto",
+                choice);
+  }
+  const bool connected = PlayStationPadConnected();
+  REXLOG_INFO("[ui] button prompts: {} (auto)", connected ? "PlayStation" : "Xbox");
+  return connected;
+}
+
+std::string Version(bool playstation) {
+  return playstation ? fmt::format("{:08X}-PS{:08X}", kPatchVersion, kPlayStationVersion)
+                     : fmt::format("{:08X}", kPatchVersion);
+}
+
+struct Loaded {
+  size_t index;  // in the directory
+  Bytes blob;    // uncompressed
+};
+
+std::optional<Loaded> Load(const Bytes& big, const std::vector<Entry>& directory,
+                           std::string_view name) {
+  for (size_t k = 0; k < directory.size(); ++k) {
+    if (directory[k].name == name) {
+      const Entry& entry = directory[k];
+      auto blob =
+          Unpack(Bytes(big.begin() + entry.offset, big.begin() + entry.offset + entry.size));
+      if (!blob) {
+        return std::nullopt;
+      }
+      return Loaded{k, std::move(*blob)};
     }
-    if (k == directory->size()) {
+  }
+  return std::nullopt;
+}
+
+// Appends `blob` uncompressed and points both directories at it. The original
+// stays where it was, so `directory` still describes it.
+std::string Replace(Bytes& big, Bytes& bh, const std::vector<Entry>& directory, size_t k,
+                    const Bytes& blob) {
+  const Entry& entry = directory[k];
+  const size_t bh_entry = 16 + 16 * k;
+  if (bh.size() < bh_entry + 12 || LoadBE32(bh, bh_entry) != entry.offset) {
+    return fmt::format("data0.bh does not match data0.big at {}", entry.name);
+  }
+  const uint32_t offset = uint32_t((big.size() + 63) & ~size_t(63));
+  big.resize(offset);
+  big.insert(big.end(), blob.begin(), blob.end());
+  StoreBE32(big, entry.field, offset);
+  StoreBE32(big, entry.field + 4, uint32_t(blob.size()));
+  StoreBE32(bh, bh_entry, offset);
+  StoreBE32(bh, bh_entry + 4, uint32_t(blob.size()));
+  StoreBE32(bh, bh_entry + 8, 0);
+  return {};
+}
+
+template <size_t N>
+std::string ApplyScreens(Bytes& big, Bytes& bh, const std::vector<Entry>& directory,
+                         const Screen (&screens)[N]) {
+  for (const Screen& screen : screens) {
+    auto loaded = Load(big, directory, screen.entry);
+    if (!loaded) {
       return fmt::format("{} is missing", screen.entry);
     }
-    const Entry& entry = (*directory)[k];
-    auto blob = Unpack(Bytes(big.begin() + entry.offset, big.begin() + entry.offset + entry.size));
-    if (!blob || blob->size() != screen.size || Crc32(*blob) != screen.crc) {
+    Bytes& blob = loaded->blob;
+    if (blob.size() != screen.size || Crc32(blob) != screen.crc) {
       return fmt::format("{} is not the expected version", screen.entry);
     }
     for (size_t r = 0; r < screen.run_count; ++r) {
       const Run& run = screen.runs[r];
-      std::memcpy(blob->data() + run.offset, run.bytes, run.size);
+      std::memcpy(blob.data() + run.offset, run.bytes, run.size);
     }
-    const size_t bh_entry = 16 + 16 * k;
-    if (bh.size() < bh_entry + 12 || LoadBE32(bh, bh_entry) != entry.offset) {
-      return fmt::format("data0.bh does not match data0.big at {}", screen.entry);
+    if (auto error = Replace(big, bh, directory, loaded->index, blob); !error.empty()) {
+      return error;
     }
-    const uint32_t offset = uint32_t((big.size() + 63) & ~size_t(63));
-    big.resize(offset);
-    big.insert(big.end(), blob->begin(), blob->end());
-    StoreBE32(big, entry.field, offset);
-    StoreBE32(big, entry.field + 4, uint32_t(blob->size()));
-    StoreBE32(bh, bh_entry, offset);
-    StoreBE32(bh, bh_entry + 4, uint32_t(blob->size()));
-    StoreBE32(bh, bh_entry + 8, 0);
+  }
+  return {};
+}
+
+std::string ApplyCopy(Bytes& big, Bytes& bh, const std::vector<Entry>& directory,
+                      const Copy& copy) {
+  auto target = Load(big, directory, copy.entry);
+  const auto source = Load(big, directory, copy.source_entry);
+  if (!target || !source) {
+    return fmt::format("{} or {} is missing", copy.entry, copy.source_entry);
+  }
+  const auto find = [](const Bytes& blob, std::string_view file) -> std::optional<Entry> {
+    if (const auto files = Directory(blob)) {
+      for (const Entry& e : *files) {
+        if (e.name == file) {
+          return e;
+        }
+      }
+    }
+    return std::nullopt;
+  };
+  const auto to = find(target->blob, copy.file);
+  const auto from = find(source->blob, copy.source_file);
+  if (!to || !from || to->size != from->size) {
+    return fmt::format("{} does not hold the expected files", copy.entry);
+  }
+  std::memcpy(target->blob.data() + to->offset, source->blob.data() + from->offset, to->size);
+  return Replace(big, bh, directory, target->index, target->blob);
+}
+
+// The patched data0.big and data0.bh, or an error message.
+std::string Build(Bytes& big, Bytes& bh, bool playstation) {
+  const auto directory = Directory(big);
+  if (!directory) {
+    return "data0.big is not a BIG archive";
+  }
+  if (auto error = ApplyScreens(big, bh, *directory, kScreens); !error.empty()) {
+    return error;
+  }
+  if (playstation) {
+    if (auto error = ApplyScreens(big, bh, *directory, kPlayStationScreens); !error.empty()) {
+      return error;
+    }
+    for (const Copy& copy : kPlayStationCopies) {
+      if (auto error = ApplyCopy(big, bh, *directory, copy); !error.empty()) {
+        return error;
+      }
+    }
   }
   const uint32_t total = uint32_t(big.size());
   for (int i = 0; i < 4; ++i) {
@@ -250,8 +394,10 @@ void ApplyUiPatches(const std::filesystem::path& game_dir) {
     REXLOG_WARN("[ui] {} has no data0.big; front-end mod not applied", game_dir.string());
     return;
   }
+  // Switching between Xbox and PlayStation prompts rebuilds from the originals.
+  const bool playstation = UsePlayStationPrompts();
   if (const auto applied = ReadFile(marker);
-      applied && std::string(applied->begin(), applied->end()) == Version()) {
+      applied && std::string(applied->begin(), applied->end()) == Version(playstation)) {
     return;
   }
   const bool have_orig = fs::is_regular_file(big_orig, ec) && fs::is_regular_file(bh_orig, ec);
@@ -261,7 +407,7 @@ void ApplyUiPatches(const std::filesystem::path& game_dir) {
     REXLOG_ERROR("[ui] could not read data0.big / data0.bh; front-end mod not applied");
     return;
   }
-  if (const std::string error = Build(*big, *bh); !error.empty()) {
+  if (const std::string error = Build(*big, *bh, playstation); !error.empty()) {
     REXLOG_ERROR("[ui] front-end mod not applied: {}", error);
     return;
   }
@@ -287,7 +433,7 @@ void ApplyUiPatches(const std::filesystem::path& game_dir) {
                  ec.message());
     return;
   }
-  const std::string version = Version();
+  const std::string version = Version(playstation);
   WriteFile(marker, version.data(), version.size());
   REXLOG_INFO("[ui] front-end mod {} applied to {}", version, game_dir.string());
 }
