@@ -12,6 +12,7 @@ static class AppPaths
     public static string GameDir => Path.Combine(BaseDir, "game");
     public static string GameExe => Path.Combine(BaseDir, "nhl3on3.exe");
     public static string GameSettings => Path.Combine(BaseDir, "nhl3on3.toml");
+    public static string RosterJson => Path.Combine(BaseDir, "roster", "roster.json");
     public static string BuildInfoFile => Path.Combine(BaseDir, "nhl3on3.build.json");
     public static string LauncherSettingsFile => Path.Combine(BaseDir, "launcher.json");
     public static string LogsDir => Path.Combine(BaseDir, "logs");
@@ -53,6 +54,60 @@ static class Json
     }
 
     public static void Save<T>(string path, T value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Options));
+}
+
+/// <summary>Reads and writes single top-level keys in nhl3on3.toml, line by line, so the
+/// player's comments and other settings stay as they are (the game edits it the same way).</summary>
+static class GameConfig
+{
+    static bool IsKey(string line, string key)
+    {
+        string t = line.TrimStart();
+        if (!t.StartsWith(key, StringComparison.Ordinal)) return false;
+        string rest = t[key.Length..].TrimStart();
+        return rest.StartsWith('=');
+    }
+
+    /// <summary>The value of key (quotes removed), or null when it isn't set. Like the game,
+    /// the last line wins if a key is given twice.</summary>
+    public static string? Get(string key)
+    {
+        if (!File.Exists(AppPaths.GameSettings)) return null;
+        string? value = null;
+        foreach (string line in File.ReadAllLines(AppPaths.GameSettings))
+        {
+            if (!IsKey(line, key)) continue;
+            string v = line[(line.IndexOf('=') + 1)..];
+            int hash = v.IndexOf('#');
+            if (hash >= 0 && !v[..hash].Contains('"')) v = v[..hash];
+            value = v.Trim().Trim('"');
+        }
+        return value;
+    }
+
+    /// <summary>Sets key = tomlValue (already quoted if it is a string): replaces the first
+    /// line that sets it, drops any repeats, or adds it at the end.</summary>
+    public static void Set(string key, string tomlValue)
+    {
+        string path = AppPaths.GameSettings;
+        string text = File.Exists(path) ? File.ReadAllText(path) : "";
+        string newline = text.Contains("\r\n") ? "\r\n" : "\n";
+        var lines = text.Length == 0 ? new List<string>() : text.Split(newline).ToList();
+        bool endsWithNewline = lines.Count > 0 && lines[^1].Length == 0;
+        if (endsWithNewline) lines.RemoveAt(lines.Count - 1);
+        bool done = false;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (!IsKey(lines[i], key)) continue;
+            if (done) { lines.RemoveAt(i--); continue; }
+            lines[i] = $"{key} = {tomlValue}";
+            done = true;
+        }
+        if (!done) lines.Add($"{key} = {tomlValue}");
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, string.Join(newline, lines) + newline);
+        File.Move(tmp, path, overwrite: true);
+    }
 }
 
 /// <summary>buildkit/kit.json: identifies the sources and SDK the release ships.</summary>

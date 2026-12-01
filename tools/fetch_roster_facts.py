@@ -51,7 +51,8 @@ def fetch(team: str) -> dict:
 
 
 def index_league(fetcher=fetch) -> dict:
-    """name key -> facts, for every rostered NHL player."""
+    """name key -> [facts], for every rostered NHL player (a list: names repeat, e.g.
+    Vancouver has two Elias Petterssons)."""
     league = {}
     for team in NHL_TEAMS:
         try:
@@ -65,28 +66,62 @@ def index_league(fetcher=fetch) -> dict:
                 last = p.get("lastName", {}).get("default", "")
                 city = p.get("birthCity", {}).get("default", "")
                 region = p.get("birthStateProvince", {}).get("default") or p.get("birthCountry", "")
-                league[key(first, last)] = {
+                league.setdefault(key(first, last), []).append({
                     "team": team, "first": first, "last": last,
                     "number": p.get("sweaterNumber"),
                     "position": p.get("positionCode"),
                     "shoots": {"L": "left", "R": "right"}.get(p.get("shootsCatches", ""), ""),
                     "birth_date": p.get("birthDate", ""),
                     "birthplace": ", ".join(x for x in (city, region) if x),
-                }
+                })
     return league
+
+
+def group(position: str) -> str:
+    return "G" if position == "G" else "D" if position == "D" else "F"
+
+
+def find(p: dict, league: dict) -> tuple[dict | None, str]:
+    """The NHL player matching a roster.json entry, or None and the reason."""
+    first, last = p.get("first_name", ""), p.get("last_name", "")
+    found = league.get(key(first, last), [])
+    if not found:
+        # Short and long forms of a first name (Alex / Alexander, Matt / Matthew).
+        f = key(first, "")
+        found = [x for k, xs in league.items() for x in xs
+                 if key("", x["last"]) == key("", last)
+                 and (key(x["first"], "").startswith(f) or f.startswith(key(x["first"], "")))]
+    if len(found) > 1:
+        same = [x for x in found if group(x["position"] or "") == group(p.get("position", ""))]
+        found = same or found
+    if len(found) > 1:
+        team = p.get("nhl_team") or p.get("team")
+        same = [x for x in found if x["team"] == team or TO_GAME.get(x["team"]) == team]
+        found = same or found
+    if len(found) > 1:
+        return None, "more than one NHL player by this name: " + ", ".join(
+            f"{x['first']} {x['last']} ({x['team']} {x['position']} #{x['number']})" for x in found)
+    if not found:
+        return None, "not on any current NHL roster: injured reserve, minors or retired?"
+    return found[0], ""
 
 
 def update(players: list, league: dict, keep_accents: bool) -> tuple[list, list, list]:
     changes, team_notes, missing = [], [], []
     for p in players:
         name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip()
-        facts = league.get(key(p.get("first_name", ""), p.get("last_name", "")))
+        facts, why = find(p, league)
         if not facts:
-            missing.append(name)
+            missing.append(f"{name} ({why})")
             continue
         game_team = TO_GAME.get(facts["team"])
-        if game_team is None:
-            team_notes.append(f"{name}: now on {facts['team']}, which has no slot in the game")
+        if p.get("nhl_team"):
+            # Real team recorded separately (the game has no code for it yet).
+            if p["nhl_team"] != facts["team"]:
+                team_notes.append(f"{name}: nhl_team says {p['nhl_team']}, NHL says {facts['team']}")
+        elif game_team is None:
+            team_notes.append(f"{name}: now on {facts['team']}, which has no slot in the game "
+                              f"(set nhl_team to {facts['team']} and pick a stand-in team)")
         elif game_team != p.get("team"):
             team_notes.append(f"{name}: roster.json says {p.get('team')}, "
                               f"NHL says {facts['team']} (game code {game_team})")
@@ -133,7 +168,7 @@ def main() -> int:
     for line in team_notes:
         print("TEAM  " + line)
     for name in missing:
-        print("MISS  " + name + " (not on any current NHL roster: injured reserve, minors or retired?)")
+        print("MISS  " + name)
     print(f"\n{len(changes)} changes, {len(team_notes)} team differences, {len(missing)} not found")
     if args.write and changes:
         shutil.copy2(path, path.with_name(path.name + ".bak"))

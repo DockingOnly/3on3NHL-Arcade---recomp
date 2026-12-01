@@ -1,6 +1,7 @@
 // Applies roster/roster.json on startup. Same edits as tools/roster_mod.py:
 // custom players take an original arcade-star slot, and a headshot in
-// roster/headshots/ replaces that slot's portrait. Uncompressed portraits
+// roster/headshots/ replaces that slot's portrait. A file of the same name in
+// roster/headshots-user/ (the player's own portraits, never shipped) wins over it. Uncompressed portraits
 // (unpacked size 0); a RefPack blob larger than its payload crashes the
 // switch list.
 
@@ -24,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 
@@ -31,6 +33,10 @@
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #include "../thirdparty/stb_image.h"
+
+REXCVAR_DEFINE_STRING(roster_edition, "current", "NHL3on3/General",
+                      "Rosters: current (roster/roster.json) or original (the game's 2008-09 "
+                      "rosters). The launcher's roster switch sets this; applied at startup");
 
 namespace nhl3on3 {
 namespace {
@@ -1009,6 +1015,16 @@ std::string ReadVersion(const fs::path& roster_dir) {
   return bytes ? Trim(std::string(bytes->begin(), bytes->end())) : "0";
 }
 
+// The player's own portrait for this headshot if there is one
+// (roster/headshots-user/<same file name>), else the shipped one.
+fs::path HeadshotPath(const fs::path& roster_dir, const std::string& headshot) {
+  std::error_code ec;
+  if (headshot.empty()) return {};
+  const fs::path user = roster_dir / "headshots-user" / fs::path(headshot).filename();
+  if (fs::is_regular_file(user, ec)) return user;
+  return roster_dir / headshot;
+}
+
 // Content-only fingerprint so the same zip matches on every machine. The UI
 // marker is included for the on-disk apply state (portraits sit on top of it).
 std::string Fingerprint(const fs::path& roster_path, const std::vector<Player>& players,
@@ -1021,10 +1037,10 @@ std::string Fingerprint(const fs::path& roster_path, const std::vector<Player>& 
   std::error_code ec;
   for (const auto& player : players) {
     if (player.headshot.empty()) continue;
-    const fs::path path = roster_path.parent_path() / player.headshot;
+    const fs::path path = HeadshotPath(roster_path.parent_path(), player.headshot);
     if (!fs::is_regular_file(path, ec)) continue;
     const auto file = ReadFile(path);
-    out += player.headshot;
+    out += path.parent_path().filename().string() + "/" + path.filename().string();
     out.push_back(' ');
     out += std::to_string(file ? Crc32Mpeg2(file->data(), file->size()) : 0);
     out.push_back('\n');
@@ -1046,7 +1062,14 @@ std::string OnlineIdFrom(const fs::path& roster_path, const std::vector<Player>&
   for (const auto& player : players) {
     if (player.headshot.empty()) continue;
     const fs::path path = roster_path.parent_path() / player.headshot;
-    if (!fs::is_regular_file(path, ec)) continue;
+    if (!fs::is_regular_file(path, ec)) {
+      // A personal portrait doesn't change the match, but it does bring in a player
+      // the shipped roster would skip, so record that (not the image).
+      if (fs::is_regular_file(HeadshotPath(roster_path.parent_path(), player.headshot), ec)) {
+        out += player.first + " " + player.last + " user\n";
+      }
+      continue;
+    }
     const auto file = ReadFile(path);
     out += player.headshot;
     out.push_back(' ');
@@ -1129,7 +1152,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
   std::vector<Player> ready;
   std::vector<std::string> skipped;
   for (const auto& player : roster) {
-    const fs::path shot = roster_path.parent_path() / player.headshot;
+    const fs::path shot = HeadshotPath(roster_path.parent_path(), player.headshot);
     const auto existing = players.Find(player.first, player.last);
     if (fs::is_regular_file(shot, ec) ||
         (existing && stars.contains(players.Num(*existing, kId)))) {
@@ -1269,7 +1292,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
   }
 
   for (const auto& item : applied) {
-    const fs::path shot = roster_path.parent_path() / item.player.headshot;
+    const fs::path shot = HeadshotPath(roster_path.parent_path(), item.player.headshot);
     if (!fs::is_regular_file(shot, ec)) continue;
     const Image image = ReadPng(shot);
     const std::string id = std::to_string(players.Num(item.row, kId));
@@ -1283,7 +1306,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
       archive.Put(std::string(spec.folder) + "/p" + id + ".big",
                   Portrait(archive, spec.folder, spec.tw, spec.th, spec.dw, spec.dh, image));
     }
-    REXLOG_INFO("[roster]   portrait p{} from {}", id, item.player.headshot);
+    REXLOG_INFO("[roster]   portrait p{} from {}", id, shot.string());
   }
   if (!skipped.empty()) {
     std::string list;
@@ -1311,12 +1334,62 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
   REXLOG_INFO("[roster] applied {} players from {}", applied.size(), roster_path.string());
 }
 
+// Puts the game's own rosters back: the untouched database, and the archive as the
+// front-end patcher left it (unless the patcher has rebuilt it since, which already
+// dropped the portraits). Nothing to do when no roster is applied.
+void RestoreOriginal(const fs::path& game_dir) {
+  const auto state_file = ReadFile(game_dir / kStateName);
+  if (!state_file) return;
+  const std::string state(state_file->begin(), state_file->end());
+  const auto newline = state.find('\n');
+  const std::string state_marker = Trim(newline == std::string::npos ? state : state.substr(0, newline));
+  const auto marker_bytes = ReadFile(game_dir / kMarkerName);
+  const std::string marker = marker_bytes ? Trim(std::string(marker_bytes->begin(), marker_bytes->end())) : "";
+
+  std::error_code ec;
+  const fs::path db_path = game_dir / "db" / "nhlng.db";
+  const fs::path big_path = game_dir / "data0.big", bh_path = game_dir / "data0.bh";
+  const fs::path db_base = fs::path(db_path.string() + ".orig");
+  const fs::path big_base = fs::path(big_path.string() + ".preroster");
+  const fs::path bh_base = fs::path(bh_path.string() + ".preroster");
+  auto restore = [&](const fs::path& from, const fs::path& to) {
+    const fs::path tmp = fs::path(to.string() + ".tmp");
+    if (!fs::copy_file(from, tmp, fs::copy_options::overwrite_existing, ec)) return false;
+    fs::rename(tmp, to, ec);
+    return !ec;
+  };
+  if (!fs::is_regular_file(db_base, ec) || !restore(db_base, db_path)) {
+    Fail("could not put back db/nhlng.db from nhlng.db.orig");
+  }
+  if (state_marker == marker) {
+    if (!fs::is_regular_file(big_base, ec) || !fs::is_regular_file(bh_base, ec) ||
+        !restore(big_base, big_path) || !restore(bh_base, bh_path)) {
+      Fail("could not put back data0.big / data0.bh from the .preroster copies");
+    }
+  }
+  fs::remove(game_dir / kStateName, ec);
+  REXLOG_INFO("[roster] original rosters restored");
+}
+
 }  // namespace
 
 void ApplyRoster(const fs::path& game_dir) {
   g_online_id = "stock";
   std::error_code ec;
   if (game_dir.empty() || !fs::is_regular_file(game_dir / "data0.big", ec)) return;
+  const std::string edition = Lower(REXCVAR_GET(roster_edition));
+  if (edition == "original") {
+    try {
+      RestoreOriginal(game_dir);
+    } catch (const std::exception& error) {
+      REXLOG_ERROR("[roster] original rosters not restored: {}", error.what());
+    }
+    return;
+  }
+  if (edition != "current") {
+    REXLOG_WARN("[roster] roster_edition = \"{}\" is not current or original; using current",
+                edition);
+  }
   const fs::path roster = FindRosterJson();
   if (roster.empty()) return;
   try {

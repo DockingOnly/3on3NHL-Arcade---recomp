@@ -76,6 +76,10 @@ TEMPLATES = {("G", "all_around"): "Henrik Lundqvist", ("G", "fast"): "Henrik Lun
              ("F", "fast"): "Patrick Kane", ("F", "strong"): "Jarome Iginla",
              ("F", "all_around"): "Sidney Crosby"}
 
+# The player's own portraits: a file here named like a shipped headshot wins over it in
+# their copy of the game. Never packed, and not part of the online roster id.
+USER_HEADSHOTS = "headshots-user"
+
 # Portrait sizes the loader writes (texture is cropped to the drawn area).
 LARGE = (467, 253)
 SMALL = (202, 128)
@@ -100,7 +104,9 @@ FIELDS = ["first_name", "last_name", "team", "position", "type", "jersey_number"
 # `check --release` requires one for every headshot, and `pack` collects them into
 # roster/CREDITS.txt. headshot_source is where a candidate photo was found, kept for
 # reference until its licence is confirmed and copied into headshot_credit.
-TOOL_FIELDS = ["headshot_credit", "headshot_source"]
+# nhl_team is the player's real team when the 2009 game has no code for it (SEA, VGK),
+# so "team" holds a stand-in until the game gets those teams.
+TOOL_FIELDS = ["headshot_credit", "headshot_source", "nhl_team"]
 
 
 def norm(text: str) -> str:
@@ -294,6 +300,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     errors: list[str] = []
     warnings: list[str] = []
+    personal = 0
     seen_names: set[str] = set()
     seen_replaces: dict[str, str] = {}
 
@@ -357,6 +364,13 @@ def cmd_check(args: argparse.Namespace) -> int:
         has_shot = False
         if shot:
             shot_path = root / shot
+            user_path = root / USER_HEADSHOTS / Path(shot).name
+            if user_path.is_file():
+                personal += 1
+                if not shot_path.is_file() and getattr(args, "release", False):
+                    warnings.append(f"{who}: only a personal portrait ({USER_HEADSHOTS}/"
+                                    f"{user_path.name}); a release pack won't include it")
+                shot, shot_path = f"{USER_HEADSHOTS}/{user_path.name}", user_path
             if not shot_path.is_file():
                 warnings.append(f"{who}: headshot {shot} not found yet")
             else:
@@ -365,7 +379,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                     errors.append(f"{who}: {shot} is not a PNG")
                 else:
                     has_shot = True
-                    if getattr(args, "release", False) and not str(p.get("headshot_credit") or ""):
+                    if (getattr(args, "release", False) and not shot.startswith(USER_HEADSHOTS)
+                            and not str(p.get("headshot_credit") or "")):
                         errors.append(f"{who}: {shot} has no headshot_credit (needed for a "
                                       f"release: photographer, licence, source link)")
                     w, h = size
@@ -434,8 +449,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"WARN  {w}")
     for e in errors:
         print(f"ERROR {e}")
-    print(f"\n{len(players)} players, {len(ready)} ready, {len(secrets)} secret, "
-          f"{len(errors)} errors, "
+    print(f"\n{len(players)} players, {len(ready)} ready ({personal} with your own portrait "
+          f"from {USER_HEADSHOTS}/), {len(secrets)} secret, {len(errors)} errors, "
           f"{len(warnings)} warnings")
     return 1 if errors else 0
 
@@ -538,6 +553,8 @@ def cmd_pack(args: argparse.Namespace) -> int:
     dest = Path(args.out or f"roster-v{version}.zip")
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(root.rglob("*")):
+            if f.relative_to(root).parts[0] == USER_HEADSHOTS:
+                continue  # personal portraits stay on this machine
             if f.is_file() and not f.name.endswith("_preview.png"):
                 z.write(f, Path("roster") / f.relative_to(root))
     print(f"Wrote {dest} (version {version}). Unzip it next to nhl3on3.exe.")

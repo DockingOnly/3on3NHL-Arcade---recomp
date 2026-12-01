@@ -456,6 +456,15 @@ def bases(game_dir):
     return db + ".orig", big + ".preroster", bh + ".preroster"
 
 
+def headshot_path(roster_dir, headshot):
+    """The player's own portrait (roster/headshots-user/<same file name>) if there is
+    one, else the shipped headshot. Same rule as HeadshotPath in the loader."""
+    if not headshot:
+        return ""
+    user = os.path.join(roster_dir, "headshots-user", os.path.basename(headshot))
+    return user if os.path.isfile(user) else os.path.join(roster_dir, headshot)
+
+
 def build(game_dir, roster_path, dry_run):
     with open(roster_path) as f:
         roster = json.load(f)["players"]
@@ -472,7 +481,7 @@ def build(game_dir, roster_path, dry_run):
     roster_dir = os.path.dirname(os.path.abspath(roster_path))
     ready, skipped = [], []
     for player in roster:
-        path = os.path.join(roster_dir, player.get("headshot") or "")
+        path = headshot_path(roster_dir, player.get("headshot") or "")
         row = players.find(player["first_name"], player["last_name"])
         if os.path.isfile(path) or (row is not None and has_portrait(players.rows[row][ID])):
             ready.append(player)
@@ -480,7 +489,7 @@ def build(game_dir, roster_path, dry_run):
             skipped.append(f"{player['first_name']} {player['last_name']}")
     applied = apply_players(players, ready, has_portrait, print)
     for player, row in applied:
-        path = os.path.join(roster_dir, player.get("headshot") or "")
+        path = headshot_path(roster_dir, player.get("headshot") or "")
         if not os.path.isfile(path):
             continue
         image = xenos_texture.read_png(path)
@@ -489,7 +498,7 @@ def build(game_dir, roster_path, dry_run):
             archive.put(f"{folder}/p{player_id}.big",
                         portrait_package(archive, folder, texture_size, display_size, image),
                         unpacked=0)
-        print(f"  portrait p{player_id} from {player['headshot']}")
+        print(f"  portrait p{player_id} from {os.path.relpath(path, roster_dir)}")
     if skipped:
         print(f"skipped (no headshot yet): {', '.join(skipped)}")
     if dry_run:

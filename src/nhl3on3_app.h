@@ -18,6 +18,7 @@
 #include "kernel_stubs.h"
 #include "nhl3on3_achievements.h"
 #include "nhl3on3_frame_rate.h"
+#include "nhl3on3_roster.h"
 #include "nhl3on3_settings.h"
 #include "nhl3on3_ui_patch.h"
 #include "nhl3on3_video_settings.h"
@@ -79,11 +80,13 @@ class Nhl3on3App : public rex::ReXApp {
     }
   }
 
-  // Patch the front-end screens in data0.big before the runtime opens the game files (logging
-  // is up by now; see nhl3on3_ui_patch.cpp).
+  // Patch the front-end screens in data0.big, then apply the roster on top (or put the
+  // original rosters back), before the runtime opens the game files (logging is up by now;
+  // see nhl3on3_ui_patch.cpp and nhl3on3_roster.cpp).
   std::optional<rex::PathConfig> OnFinalizePaths(
       const rex::PathConfig& defaults, std::function<void(rex::PathConfig)>) override {
     nhl3on3::ApplyUiPatches(defaults.game_data_root);
+    nhl3on3::ApplyRoster(defaults.game_data_root);
     return defaults;
   }
 

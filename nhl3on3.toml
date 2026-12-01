@@ -28,6 +28,11 @@ button_prompts = "auto"
 # the game writes them to a game_settings line at the end of this file. Delete that line to go
 # back to the game's defaults, or set restore_game_settings = false to stop saving them.
 
+# Rosters: "current" applies roster/roster.json (with portraits from roster/headshots/, or your
+# own from roster/headshots-user/) every time the game starts; "original" puts the game's own
+# 2008-09 rosters back. The launcher's "original rosters" switch sets this.
+roster_edition = "current"
+
 # --- Online play (ported from 3on3ArcadeRecomp) ---
 # Emulate a signed-in Xbox LIVE profile and the XNet stack. Off in releases until this
 # port has its own online play; while off, the game contacts no server.
