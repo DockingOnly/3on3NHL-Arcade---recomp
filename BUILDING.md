@@ -33,6 +33,7 @@ git apply <this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.patch
 git apply <this-repo>/patches/rexglue/0011-resolve-readbacks-on-demand.patch
 git apply <this-repo>/patches/rexglue/0012-overlay-scale.patch
 git apply <this-repo>/patches/rexglue/0013-perf-log.patch
+git apply <this-repo>/patches/rexglue/0014-resolve-results-in-flight.patch
 cmake --preset win-amd64
 cmake --build out/build/win-amd64 --target install
 ```

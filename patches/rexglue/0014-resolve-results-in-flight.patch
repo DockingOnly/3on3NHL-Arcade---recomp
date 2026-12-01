@@ -1,0 +1,219 @@
+From: 3on3NHL-recomp
+Subject: [PATCH] Don't hold fences and interrupts behind resolve results in flight
+
+Three times a frame in a match, the game's command stream writes a callback
+address and argument to scratch registers, interrupts the CPU and waits
+(WAIT_REG_MEM) until a guest thread has run the callback. With 0008, those
+register writes and the interrupt were queued behind the resolve readbacks
+before them, so each time the command processor waited for the host GPU to
+complete everything submitted so far: 6 to 8 ms a frame at 3x on an RTX 4080,
+and the reason slower PCs fall to 30 fps (the GPU thread stops recording while
+the GPU drains, then the GPU idles while it records).
+
+With readback_resolve_on_demand_in_flight (default on), a resolve result is
+protected for on-demand access (0011) as soon as its copy is submitted, rather
+than once the GPU has completed it. Nothing is queued behind it, so fences,
+register writes and interrupts reach the guest right away; a thread touching a
+result the GPU hasn't completed yet waits for that submission's fence, which
+is always submitted, so the wait doesn't depend on any guest thread. Results
+that can't be protected that way still go through the queue, and later ones
+queue behind them to stay in order.
+
+Measured at 3x in a match: the command processor's time waiting for the GPU
+drops from about 40% to 0, and no guest thread had to wait for a result in
+flight. With the command processor slowed to a third of its speed (a stand-in
+for slower CPUs and GPUs), 31-35 fps becomes 53-58.
+
+Also, two small CPU savings for the command processor: a table of known
+registers instead of RegisterFile::GetRegisterInfo's switch on every register
+write (a debug log check), and MaterializeLazyReadbacks returns before
+allocating when no lazy readback is on the pages (most calls).
+
+---
+diff --git a/include/rex/graphics/d3d12/command_processor.h b/include/rex/graphics/d3d12/command_processor.h
+index fb67f641..70242cad 100644
+--- a/include/rex/graphics/d3d12/command_processor.h
++++ b/include/rex/graphics/d3d12/command_processor.h
+@@ -373,9 +373,12 @@ class D3D12CommandProcessor : public CommandProcessor {
+   bool AllocateDeferredReadback(uint32_t size, uint32_t& offset_out);
+   void OnGuestVisibleSync() override { ApplyDeferredGuestWrites(true); }
+   void MakeGuestMemoryCurrent(uint32_t physical_address, uint32_t length) override;
+-  // readback_resolve_on_demand: makes a completed deferred readback visible by protecting its
+-  // guest pages instead of copying it. Returns false if it must be copied now.
+-  bool AddLazyReadback(uint32_t guest_address, uint32_t length, uint32_t buffer_offset);
++  // readback_resolve_on_demand: makes a deferred readback visible by protecting its guest pages
++  // instead of copying it. Returns false if it must be copied now. submission is the one with the
++  // copy if the host GPU may not have completed it yet (readback_resolve_on_demand_in_flight),
++  // 0 if it has.
++  bool AddLazyReadback(uint32_t guest_address, uint32_t length, uint32_t buffer_offset,
++                       uint64_t submission = 0);
+   // Copies the lazy readbacks on the pages of the range to guest memory - and those sharing pages
+   // with them, transitively, in order - and lets the guest access those pages again.
+   void MaterializeLazyReadbacks(uint32_t physical_address, uint32_t length);
+@@ -417,15 +420,20 @@ class D3D12CommandProcessor : public CommandProcessor {
+     GuestVisibleWrite write;
+   };
+   std::deque<DeferredGuestWrite> deferred_guest_writes_;
+-  // Completed readbacks the guest hasn't touched yet, in the order they became visible, still in
+-  // the readback ring buffer. Guarded by the global critical region: guest threads materialize
+-  // them on access.
++  // Readbacks the guest hasn't touched yet, in the order they became visible, still in the
++  // readback ring buffer. Guarded by the global critical region: guest threads materialize them on
++  // access, waiting for the host GPU if it hasn't completed the copy yet. Always older than the
++  // readbacks in deferred_guest_writes_.
+   struct LazyReadback {
+     uint32_t guest_address;
+     uint32_t length;
+     uint32_t buffer_offset;
++    // The submission with the copy, already submitted; 0 if known to be complete.
++    uint64_t submission;
+   };
+   std::deque<LazyReadback> lazy_readbacks_;
++  // Scratch for MaterializeLazyReadbacks, guarded like lazy_readbacks_.
++  std::vector<uint8_t> lazy_readback_selected_;
+   // Only the command processor adds lazy readbacks, so when it reads 0, there are none.
+   std::atomic<uint32_t> lazy_readback_count_{0};
+   bool lazy_readback_provider_set_ = false;
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index 57f41ea4..6891361d 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -397,6 +397,21 @@ uint32_t CommandProcessor::ReadRegisterValue(uint32_t index) const {
+   return it != extended_register_values_.end() ? it->second : 0;
+ }
+ 
++namespace {
++// RegisterFile::GetRegisterInfo is a switch over every register; looking it up on every register
++// write took a few percent of the GPU emulation thread.
++bool IsKnownRegister(uint32_t index) {
++  static const std::vector<bool> known = [] {
++    std::vector<bool> result(RegisterFile::kRegisterCount);
++    for (uint32_t i = 0; i < RegisterFile::kRegisterCount; ++i) {
++      result[i] = RegisterFile::GetRegisterInfo(i) != nullptr;
++    }
++    return result;
++  }();
++  return index < known.size() && known[index];
++}
++}  // namespace
++
+ void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+   RegisterFile& regs = *register_file_;
+   if (index >= RegisterFile::kRegisterCount) {
+@@ -426,7 +441,7 @@ void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
+ 
+   // Volatile for the WAIT_REG_MEM loop.
+   const_cast<volatile uint32_t&>(regs.values[index]) = value;
+-  if (!regs.GetRegisterInfo(index)) {
++  if (!IsKnownRegister(index)) {
+     REXGPU_DEBUG("GPU: Write to unknown register ({:04X} = {:08X})", index, value);
+   }
+ 
+diff --git a/src/graphics/d3d12/command_processor.cpp b/src/graphics/d3d12/command_processor.cpp
+index 40e0cdcf..47752b49 100644
+--- a/src/graphics/d3d12/command_processor.cpp
++++ b/src/graphics/d3d12/command_processor.cpp
+@@ -46,6 +46,12 @@ REXCVAR_DEFINE_BOOL(readback_resolve_on_demand, true, "GPU",
+                     "With readback_resolve_deferred, copy each resolve result to guest memory only "
+                     "when the guest first accesses it (most are only used by the GPU)")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_BOOL(readback_resolve_on_demand_in_flight, true, "GPU",
++                    "With readback_resolve_on_demand, protect a resolve result as soon as its copy "
++                    "is submitted rather than once the host GPU has completed it, so the fences and "
++                    "interrupts after it reach the guest without waiting for the host GPU; the "
++                    "guest waits only if it touches a result the GPU hasn't completed")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ REXCVAR_DEFINE_BOOL(readback_resolve_deferred, true, "GPU",
+                     "With readback_resolve = full, don't stall after each resolve: write its "
+                     "result to guest memory, and the fences and interrupts after it, when the GPU "
+@@ -3156,13 +3162,22 @@ bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {
+   }
+ 
+   if (deferred) {
+-    deferred_guest_writes_.push_back(
+-        {submission_current_, written_length, dest_offset, written_address, {}});
+-    ++deferred_readback_count_;
++    const uint64_t copy_submission = submission_current_;
+     // Let the GPU start on it now, so the result becomes visible soon.
+     if (CanEndSubmissionImmediately()) {
+       EndSubmission(false);
+     }
++    // Once the copy is submitted, a guest thread touching the result can wait for the host GPU
++    // itself: protect it now, so what follows in the command stream (fences, interrupts) doesn't
++    // wait behind it. With older results still queued, queue it too, to keep them in order.
++    if (REXCVAR_GET(readback_resolve_on_demand_in_flight) && !submission_open_ &&
++        deferred_guest_writes_.empty() && deferred_readback_mapping_ &&
++        AddLazyReadback(written_address, written_length, dest_offset, copy_submission)) {
++      return true;
++    }
++    deferred_guest_writes_.push_back(
++        {copy_submission, written_length, dest_offset, written_address, {}});
++    ++deferred_readback_count_;
+     return true;
+   }
+ 
+@@ -3356,7 +3371,7 @@ void D3D12CommandProcessor::ApplyDeferredGuestWrites(bool await_gpu) {
+ }
+ 
+ bool D3D12CommandProcessor::AddLazyReadback(uint32_t guest_address, uint32_t length,
+-                                            uint32_t buffer_offset) {
++                                            uint32_t buffer_offset, uint64_t submission) {
+   if (!REXCVAR_GET(readback_resolve_on_demand) || !length) {
+     return false;
+   }
+@@ -3377,7 +3392,7 @@ bool D3D12CommandProcessor::AddLazyReadback(uint32_t guest_address, uint32_t len
+       ++it;
+     }
+   }
+-  lazy_readbacks_.push_back({guest_address, length, buffer_offset});
++  lazy_readbacks_.push_back({guest_address, length, buffer_offset, submission});
+   lazy_readback_count_.store(uint32_t(lazy_readbacks_.size()), std::memory_order_relaxed);
+   return true;
+ }
+@@ -3409,8 +3424,26 @@ void D3D12CommandProcessor::MaterializeLazyReadbacks(uint32_t physical_address,
+   uint64_t span_first = physical_address & ~(page_size - 1);
+   uint64_t span_end = (uint64_t(physical_address) + length + page_size - 1) & ~(page_size - 1);
+   size_t count = lazy_readbacks_.size();
+-  // Small: a few dozen resolves per frame at most.
+-  std::vector<uint8_t> selected(count, 0);
++  // Most calls (every guest-visible write of the command processor) touch none of them: check that
++  // before setting anything up.
++  {
++    bool touches = false;
++    for (const LazyReadback& entry : lazy_readbacks_) {
++      uint64_t first = entry.guest_address & ~(page_size - 1);
++      uint64_t end =
++          (uint64_t(entry.guest_address) + entry.length + page_size - 1) & ~(page_size - 1);
++      if (first < span_end && end > span_first) {
++        touches = true;
++        break;
++      }
++    }
++    if (!touches) {
++      return;
++    }
++  }
++  // Small: a few dozen resolves per frame at most. Reused, guarded by the global critical region.
++  std::vector<uint8_t>& selected = lazy_readback_selected_;
++  selected.assign(count, 0);
+   bool any = false;
+   // The pages of the selected readbacks, which none of the others touch.
+   uint64_t provided_first = UINT64_MAX, provided_end = 0;
+@@ -3438,6 +3471,17 @@ void D3D12CommandProcessor::MaterializeLazyReadbacks(uint32_t physical_address,
+   if (!any) {
+     return;
+   }
++  // Results the host GPU may still be copying: wait for it (the copies are submitted, so this
++  // doesn't depend on any guest thread).
++  uint64_t await_submission = 0;
++  for (size_t i = 0; i < count; ++i) {
++    if (selected[i]) {
++      await_submission = std::max(await_submission, lazy_readbacks_[i].submission);
++    }
++  }
++  if (await_submission && submission_fence_->GetCompletedValue() < await_submission) {
++    submission_fence_->SetEventOnCompletion(await_submission, nullptr);
++  }
+   // In the order they became visible, so later results win where they overlap.
+   for (size_t i = 0; i < count; ++i) {
+     if (!selected[i]) {

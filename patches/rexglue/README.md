@@ -17,6 +17,7 @@ git apply <path-to-this-repo>/patches/rexglue/0010-wait-reg-mem-precise-sleep.pa
 git apply <path-to-this-repo>/patches/rexglue/0011-resolve-readbacks-on-demand.patch
 git apply <path-to-this-repo>/patches/rexglue/0012-overlay-scale.patch
 git apply <path-to-this-repo>/patches/rexglue/0013-perf-log.patch
+git apply <path-to-this-repo>/patches/rexglue/0014-resolve-results-in-flight.patch
 ```
 
 There is no `0003`: it added Android support, which this port no longer has.
@@ -35,6 +36,7 @@ There is no `0003`: it added Android support, which this port no longer has.
 | `0011-resolve-readbacks-on-demand.patch` | About 15 MB of resolve results a frame (900 MB/s) are copied to guest memory, CPU time that lighter hardware can't spare. | Nearly all of it is overwritten by the next resolve before the game reads it. Implements physical memory data providers: a completed readback leaves its guest pages inaccessible, and the first access copies it in (`readback_resolve_on_demand`). |
 | `0012-overlay-scale.patch` | At 4K with 100% Windows display scaling the overlays (achievements list and pop-ups, console, debug) are tiny: a 640-pixel window with a 10-pixel font. | They were sized by display scaling alone. ImGui now works in units of the display scaling or, if larger, whole multiples of 1080 lines of window height (2x at 4K), with fonts rasterized at that size so text stays sharp. `ui_scale` overrides it (0 = automatic). |
 | `0013-perf-log.patch` | A log from a slow machine doesn't say what limits the frame rate there (on a tester's RTX 3070 at 2x it fell to 30 fps). | Every `gpu_perf_log_seconds` (default 5, 0 = off) logs a `[perf]` line: fps, worst frame, resolution scale, host GPU busy time and time per frame (timestamp queries around each submission), how the GPU emulation thread split its time between working, waiting for the GPU and waiting for the game, and a guess at the limit when below 57 fps. |
+| `0014-resolve-results-in-flight.patch` | Slower PCs drop from 60 to 30 fps in matches (a tester's RTX 3070 and i9-10850K at 2x); at 3x even an RTX 4080 misses frames. | Three times a frame the game has the GPU interrupt the CPU to run a callback and waits for it. With 0008 that interrupt waited behind the resolve results before it, so the command processor stopped until the host GPU had finished everything submitted (6-8 ms a frame at 3x). A resolve result is now protected for on-demand access (0011) as soon as its copy is submitted, so fences and interrupts reach the game at once and a thread touching a result the GPU hasn't finished waits for just that one (`readback_resolve_on_demand_in_flight`). Also trims two per-register-write costs. |
 
 Upstream: the movie bug is [rexglue-sdk#364](https://github.com/rexglue/rexglue-sdk/issues/364);
 [rexglue-sdk#426](https://github.com/rexglue/rexglue-sdk/pull/426) includes an equivalent fix.
