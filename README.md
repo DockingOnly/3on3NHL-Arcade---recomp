@@ -1,23 +1,16 @@
-# 3 on 3 NHL Arcade Recomp (DockingOnly fork)
+# 3 on 3 NHL Arcade Recomp
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Status: work in progress](https://img.shields.io/badge/status-work%20in%20progress-yellow)
+![Version 1.0](https://img.shields.io/badge/version-1.0-brightgreen)
+![Online: next update](https://img.shields.io/badge/online-next%20update-lightgrey)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
-The 2009 Xbox Live Arcade hockey game **3 on 3 NHL Arcade**, running natively on PC. The
-game's original Xbox 360 (PowerPC) executable is statically recompiled into C++ with the
+The 2009 Xbox Live Arcade hockey game **3 on 3 NHL Arcade**, running natively on PC with
+2026-27 rosters, up to 4K at 60 fps, and achievements. The game's original Xbox 360 (PowerPC)
+executable is statically recompiled into C++ with the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and built as a normal Windows program,
 so no emulator runs while you play.
-
-This repository is a **fork** of [Wndwsqrrl/3on3NHL-recomp](https://github.com/Wndwsqrrl/3on3NHL-recomp),
-which did the port itself. This fork works on visuals and performance: higher resolutions,
-frame rate, upscaling and controller prompts. See [Credits](#credits) for everyone whose work
-this builds on.
-
-> [!WARNING]
-> **This fork is in pre-alpha.** Apart from a steady 60 fps at 1x, 2x and 3x internal
-> resolution, every feature below is still being worked on and may be incomplete or broken.
 
 > [!IMPORTANT]
 > **No game files are included.** This repository and anything built from it contain no code,
@@ -28,52 +21,160 @@ this builds on.
 > Arts Inc. (EA), EA Sports, the National Hockey League (NHL), the NHL Players' Association,
 > Microsoft or any NHL team.** All trademarks belong to their respective owners.
 
-![Gameplay](docs/images/gameplay.jpg)
+![A match at 2x internal resolution](docs/images/gameplay.jpg)
+
+**Version 1.0** is the first full release: the whole offline game, from the menus and intro
+movies to full matches, plays on PC. **Online play is coming in the next update.**
 
 ---
 
-## Status
+## Features
 
-Legend: ✅ done · 🚧 work in progress
-
-| Feature | Status |
+| Feature | What you get |
 |---|---|
-| 60 fps at native resolution | ✅ |
-| Higher internal resolution (2x and 3x at 60 fps) | ✅ |
-| Video options in the game's own menu (**Help & Options › Visual**) | ✅ |
-| Menus, intro movies and full matches | ✅ |
-| Xbox and PlayStation controllers | 🚧 |
-| Achievements (**Achievements** menu item or **F7**, saved between sessions) | 🚧 |
-| Launcher that builds the game from your own copy (in the pre-alpha releases) | 🚧 |
+| 🏒 **The full offline game** | Play Now, practice, every menu and intro movie, and full matches against the CPU or with friends on one PC |
+| 🖥️ **Up to 4K at 60 fps** | 2x (1440p) and 3x (2160p) internal resolution with sharp, correct text |
+| ⚙️ **Video settings in the game's own menu** | Resolution, Upscaling, Fullscreen, VSync, Letterbox and Texture Filtering, all usable with a controller |
+| 🗓️ **2026-27 rosters** | 43 of today's NHL stars, with a switch back to the original 2008-09 players |
+| 🖼️ **Portraits you can replace** | A neutral silhouette by default; drop in your own picture of any player |
+| 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
+| 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
+| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, and rebuilds it when a new version comes out |
 
-<p align="center"><img src="docs/images/main-menu.jpg" alt="Main menu" width="720"></p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/main-menu.jpg" alt="Main menu"></td>
+    <td width="50%"><img src="docs/images/visual-settings.jpg" alt="Visual Settings in Help and Options"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The main menu, with <b>Quit Game</b> as its last item</sub></td>
+    <td align="center"><sub>Video settings live in <b>Help and Options › Settings › Visual Settings</b></sub></td>
+  </tr>
+</table>
+
+### Graphics and performance
+
+- **Higher internal resolution.** Set **Resolution** to 2X (2560x1440) or 3X (3840x2160) and
+  both hold 60 fps in matches. The upstream port stopped at 1x because higher resolutions broke
+  the game's text; this fork fixes that (ReXGlue patch 0004 ports the corrected
+  `resolve_downscale` shader from Xenia Canary).
+- **Video settings in the game's menu.** **Help and Options › Settings › Visual Settings** has
+  Fullscreen, VSync, Letterbox, Texture Filtering, Resolution and Upscaling next to the game's
+  own camera options. Changes are saved to `nhl3on3.toml`. Resolution and Upscaling need a
+  restart, and the game tells you so when you leave the menu, whether from Help and Options,
+  the pause menu or a match setup.
+- **Safe to experiment.** If a new video setting stops the game from reaching the main menu,
+  the next start puts the old values back. Holding **Shift** (or **LB + RB**) while the game
+  starts resets every video setting.
+- **Lighter on your hardware.** The GPU emulation no longer waits after each rendered image is
+  copied, copies images back to the game only when the game actually reads them (about 15 MB
+  less a frame), and no longer holds the game up while those copies are in flight.
+- **Frame-rate overlay.** Press **F3** in game. The log also records the frame rate and where
+  the frame time goes, which helps with bug reports.
+- **Overlays sized for your screen.** The achievements list, pop-ups and other overlays grow
+  with the window (twice the size at 4K) and stay sharp. `ui_scale` in `nhl3on3.toml` sets your
+  own size.
+
+### 2026-27 rosters
+
+<p align="center"><img src="docs/images/starting-lineups.jpg" alt="Starting lineups with 2026-27 players" width="820"></p>
+
+The game's 43 arcade-star slots are filled with today's NHL: Connor McDavid, Nathan MacKinnon,
+Auston Matthews, Cale Makar, Macklin Celebrini, Connor Bedard, Igor Shesterkin and 36 more,
+from all 32 teams.
+
+- **Up-to-date details.** Names, jersey numbers, positions, handedness and player types (fast,
+  strong or all-around) are set for every player, and the roster ships as a readable
+  [`roster/roster.json`](roster/roster.json).
+- **Applied to your own copy.** The game writes the roster into your copy every time it starts,
+  so it is always in place, even after a rebuild. The original files are kept.
+- **The classic 2008-09 rosters are one switch away.** In the launcher, turn on **Switch to the
+  original 2008-09 rosters** (or set `roster_edition = "original"` in `nhl3on3.toml`), and the
+  game puts its own players back the next time it starts. Turn it off to get the 2026-27
+  rosters again.
+- **Teams the 2009 game doesn't have.** Winnipeg and Utah players use Atlanta's and Phoenix's
+  slots, and Seattle and Vegas players stand in for other teams, until the current teams are
+  added.
+
+### Player portraits
+
+Every player in the lineup screens and the player switch list has a portrait:
+
+- **Out of the box, new players show a neutral silhouette** framed like the game's own
+  portraits (above). Sidney Crosby and Alexander Ovechkin, who were in the 2009 game, keep
+  their original portraits.
+- **Add your own portrait for any player.** Put a PNG in `roster\headshots-user\` with the same
+  file name as that player's `headshot` in `roster.json` (for example `mcdavid.png` for Connor
+  McDavid). The next time the game starts, your picture replaces the silhouette in the lineup
+  screens and the switch list.
+- **Any landscape picture works.** The game scales it to the portrait's height and crops the
+  sides evenly. For the cleanest result use 934 x 506 pixels (twice the size of the large
+  in-game portrait), or let
+  [`tools/roster_mod.py`](tools/roster_mod.py) crop a photo for you:
+
+  ```powershell
+  python tools/roster_mod.py headshot photo.jpg roster/headshots-user/mcdavid.png --preview
+  ```
+
+  `--top` and `--left` move the crop, `--preview` shows both in-game sizes, and
+  `--style ink`, `duotone` or `poster` (with `--team EDM`) gives a set of portraits one shared
+  look.
+- **Your portraits stay yours.** They only change your copy of the game: they are never packed
+  or shared, and they don't change which roster you match with online.
+
+### Controllers
+
+<p align="center"><img src="docs/images/playstation-controls.jpg" alt="Loading screen with the PlayStation controller layout" width="820"></p>
+
+- **Xbox controllers** work out of the box.
+- **PlayStation controllers** get their own prompts. With one connected when the game starts,
+  the menus show cross, circle, square and triangle, L1/R1/L2/R2, the sticks, Options and
+  Create, and the controls diagram, loading screen and How to Play use the PlayStation
+  controller art that was left on the disc. Set `button_prompts = "xbox"` or `"playstation"`
+  in `nhl3on3.toml` to choose yourself.
+
+### Achievements
+
+<p align="center"><img src="docs/images/achievements.jpg" alt="Achievements list" width="820"></p>
+
+- All **12 achievements (200G)** load from the game's own data, with their names,
+  descriptions and icons.
+- Earning one shows a pop-up, and unlocks are saved to `Documents\nhl3on3\achievements\` and
+  kept between sessions.
+- Open the list from the **Achievements** item in the main menu or pause menu, or press
+  **F7** anywhere.
+- The two online achievements, *Let's Play* and *Team Player*, become earnable with online
+  play in the next update.
+
+### Menus and options
+
+- **Quit Game** replaces the console's "Return to Game Library" and closes the game.
+- Options changed in the game's menus (camera, volumes, rules and so on) are saved to
+  `nhl3on3.toml`. The original game forgot them at exit.
+- `skip_intro = true` in `nhl3on3.toml` skips the EA Sports intro movie.
 
 ---
 
-## How this fork differs from upstream
+## Coming in the next update: online play
 
-The upstream project gave up on higher internal resolutions, because they broke the game's
-text. Running the game sharper, smoother and on modern hardware is this fork's main goal.
+The game's online mode used Xbox Live and EA's servers, both of which are gone. The next
+update brings **Online Multiplayer** back through a community server:
 
-| Area | Upstream | This fork |
-|---|---|---|
-| Internal resolution above 1x | Not planned (text and some textures break) | ✅ 2x and 3x hold 60 fps in matches, with correct text ([ReXGlue patches](patches/rexglue/README.md) 0004 and 0008–0010) |
-| Frame rate | Native 60 fps | 🚧 Live frame stats in the F3 overlay; working toward going above 60 |
-| DLSS / upscaling | Not on the roadmap | 🚧 Planned |
-| Resolution options | Not on the roadmap | ✅ In the game's own menu, with Upscaling, VSync, Letterbox and Texture Filtering (a launcher reset button is planned) |
-| Controller button prompts | Xbox prompts only | ✅ PlayStation prompts when a PlayStation pad is connected at startup (`button_prompts`) |
-| Performance | Not on the roadmap | 🚧 The GPU emulation no longer stalls after each resolve; next is lighter hardware |
+- Online matches against other players, with no port forwarding needed.
+- The two online achievements, *Let's Play* and *Team Player*, become earnable.
+
+The groundwork (a signed-in profile, the network emulation, a relay and a team lobby) is
+already in the code and turned off in 1.0, so 1.0 contacts no server. After that, the plans
+include the current teams (Winnipeg, Utah, Seattle and Vegas), more portraits, secret players,
+DLSS and mods. [ROADMAP.md](ROADMAP.md) has the full list.
 
 ---
 
 ## Playing it
 
-### Option A: this fork's pre-alpha release
+### Download
 
-Pre-alpha builds are on the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases)
-(the newest is at the top; they're marked as pre-releases, so GitHub doesn't show them as
-"latest"). Expect bugs, and include the version and the `logs` folder when you report one.
-
+Get **1.0** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
@@ -89,30 +190,17 @@ your PC:
 If a build stops, the launcher shows why; **Try again** picks up where it stopped, and the
 full log is `logs\build.log`. When a newer release comes out, its launcher offers to rebuild,
 and your current build stays in place until the new one is ready.
-[BUILDING.md](BUILDING.md#5-assemble-a-release) explains how a release is put together.
 
-To raise the internal resolution, set **Resolution** under **Help & Options › Settings ›
-Visual Settings** to 2X (2560x1440) or 3X (3840x2160) and restart, or add
-`resolution_scale = 2` or `3` to `nhl3on3.toml` next to `nhl3on3.exe`. Press **F3** in game
-for the frame-rate overlay.
-
-### Upstream's prebuilt release
-
-The upstream project publishes prebuilt Windows builds, which do **not** include this fork's
-changes: get the [latest upstream release](https://github.com/Wndwsqrrl/3on3NHL-recomp/releases/latest),
-put your XBLA package next to it, open `NHL 3on3 Launcher.exe`, click **Set up game**, then
-**Play**.
-
-### Option B: build this fork
+### Build it yourself
 
 [BUILDING.md](BUILDING.md) covers the Windows build. In short, you need:
 
 - Clang 20 or newer and CMake (Visual Studio Build Tools with its Clang component works)
 - ReXGlue SDK v0.10.0 with the patches in [`patches/rexglue`](patches/rexglue/README.md)
-  applied (0001, 0002 and 0004–0012; `0004` fixes text at higher resolutions, 0008–0010
-  keep 2x and 3x at 60 fps, 0011 skips copying resolve results the game never reads, and
-  0012 sizes the overlays for the screen)
+  applied
 - Your own copy of the game, which codegen reads from
+
+[BUILDING.md](BUILDING.md#5-assemble-a-release) also explains how a release is put together.
 
 ### What your PC needs
 
@@ -122,97 +210,35 @@ put your XBLA package next to it, open `NHL 3on3 Launcher.exe`, click **Set up g
 | CPU | x86-64 with SSE4.2; AVX is not required |
 | GPU | Any card with Direct3D 12 |
 | RAM | 4 GB |
-| Storage | About 350 MB with the game unpacked; building it yourself (Option B or the launcher) also needs Microsoft's C++ Build Tools, about 10 GB, and 4 GB free while building |
+| Storage | About 350 MB with the game unpacked, plus Microsoft's C++ Build Tools (about 10 GB) and 4 GB free while building |
 
-Raising the internal resolution takes much more GPU power than 1x. 2x and 3x have only been
-tested on a fast recent graphics card (where both hold 60 fps); on slower cards, stay at 1x
-or try 2x.
+2x and 3x take much more GPU power than 1x. On older or laptop graphics cards, start at 1x
+and press **F3** to check the frame rate before going higher.
 
 ---
 
-## Roadmap
+## How this fork differs from upstream
 
-Legend: ✅ done · 🚧 work in progress or planned
+This repository is a **fork** of [Wndwsqrrl/3on3NHL-recomp](https://github.com/Wndwsqrrl/3on3NHL-recomp),
+which did the port itself. This fork adds the higher resolutions, performance work, in-game
+video settings, PlayStation prompts and 2026-27 rosters.
 
-[ROADMAP.md](ROADMAP.md) has the same plans as one checklist, with what is finished, what is in
-the code but not released, and what hasn't started.
-
-### This fork's milestones (graphics and performance)
-
-These come first, in roughly this order:
-
-1. ✅ **Higher internal resolution.** The text bug is fixed (patch 0004 ports the corrected
-   `resolve_downscale` shader from Xenia Canary), and 2x and 3x hold 60 fps in matches
-   (patches 0008–0010: the GPU emulation no longer waits for the GPU after every resolve,
-   skips copying stencil data that is known to be zero, and sleeps more precisely).
-2. 🚧 **Overall performance, aimed at lighter hardware.** Rendered images are now copied back
-   to the game only when it actually reads them (patch 0011, since 0.1.0-prealpha.7), which
-   skips about 15 MB of copying a frame.
-3. 🚧 **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so uncapping the
-   frame rate just speeds the game up. Going above 60 needs interpolated frames or decoupling
-   rendering from the logic.
-4. ✅ **Video options in the game's own menu** (since 0.1.0-prealpha.6). Fullscreen, VSync,
-   Letterbox, Texture Filtering, Resolution and Upscaling are rows under **Help & Options ›
-   Visual**, so they work with a controller, and the power-up legend that sat under the rows
-   is gone. Changes are saved to `nhl3on3.toml`. Resolution and Upscaling are marked
-   "(restart)", and leaving the settings after changing one (from Help & Options, the pause
-   menu or a match setup) says to restart. If a new setting stops the game from reaching the
-   main menu, the next start puts the old values back; holding Shift (or LB + RB) while the
-   game starts resets every video setting.
-5. 🚧 **DLSS** (and possibly other upscalers) on supported GPUs.
-6. ✅ **Controller-aware button prompts:** with a PlayStation controller connected when the
-   game starts, the menus show cross, circle, square, triangle, L1/R1/L2/R2, L/R and L3/R3
-   for the sticks, Options, Create and a home button, and the PS3 controller art left on
-   the disc (controls diagram, controller icons, help screen) (`button_prompts = "auto"`,
-   `"xbox"` or `"playstation"` in `nhl3on3.toml`).
-
-### 2026-27 edition (planned)
-
-Current rosters built into the game rather than installed as a mod:
-
-- 🚧 **2026-27 rosters by default.** Names, numbers, teams, handedness, player types and
-  portraits for the 43 arcade-star slots, shipped as a `roster.json` with each release and
-  applied to your own copy of the game the first time it starts.
-- 🚧 **Classic 2008-09 rosters** as an option in the game's menu (applies on restart). The
-  original files are kept, so switching back is always possible.
-- 🚧 **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, and Seattle and Vegas
-  added. The game's team table has room for them.
-- 🚧 **Portraits** from openly licensed photos (credited), with a neutral silhouette for anyone
-  without one. Your own photos can be dropped in to replace any of them.
-- 🚧 **Secret players:** hidden players unlocked with a controller code, an achievement or a
-  number of wins, who then take a chosen player's slot (applies on restart; can be turned off
-  in the menu).
-
-### Carried over from upstream
-
-- ✅ **Menu patching and saved options:** the front-end patcher (`tools/ui_mod.py`, applied to
-  your copy at startup), which the roster loader needs and new menu rows are built on. Options
-  changed in the game's menus are saved to `nhl3on3.toml` (the game itself forgets them at
-  exit), and online games use the game's defaults so every console agrees. The main menu's
-  last item is now **Quit Game** and closes the game. Upstream's Select Sides and Starting
-  Lineups patches for team play wait for the online code to catch up.
-- 🚧 **Achievements:** all 12 (200G) load from the game's own data, with their names,
-  descriptions and icons. Unlocks show a pop-up and are saved between sessions, and the
-  **Achievements** menu item or **F7** lists them. Since 0.1.0-prealpha.7 the list and pop-ups
-  grow with the window, so they are readable at 4K. The log records every achievement the game
-  awards, so a bug report shows where a missing unlock went. Still to confirm: an achievement
-  earned in a real match.
-- 🚧 **Online play:** bring back the game's online mode through a community server and make
-  the two online achievements (*Let's Play* and *Team Player*) earnable.
-- 🚧 **Mods:** custom rosters (the same `roster.json` format as the 2026-27 edition), new team
-  logos and artwork, more than the original 43 selectable players, and new uses for the
-  Xbox Live menu. Mods would only contain changes applied to your own copy, never EA's files.
-- 🚧 **Launcher:** mod install and selection, an achievements page that works without starting
-  the game, update checks, and a **Reset video settings** button. Other settings move into the
-  game's own menu (see milestone 4).
-- 🚧 **Platforms:** Windows is the focus. Linux support may follow later.
+| Area | Upstream | This fork |
+|---|---|---|
+| Internal resolution | 1x (higher breaks text and some textures) | 2x and 3x at 60 fps with correct text |
+| Video settings | Not in the game's menu | In the game's own menu, with a restart prompt, rollback and reset key |
+| Performance | Native 60 fps | Fewer GPU stalls and less copying, aimed at lighter hardware |
+| Rosters | 2008-09 | 2026-27, with the originals one switch away |
+| Portraits | Original 2009 portraits | Silhouette fallback and your own portraits |
+| Controller prompts | Xbox only | Xbox or PlayStation, picked automatically |
+| Overlays | Sized by Windows display scaling | Sized for the window, sharp at 4K |
 
 ---
 
 ## Known issues
 
-- **Online play is off in the releases.** The Xbox Live menu isn't available yet, and the
-  releases contact no server (see the roadmap).
+- **Online play is off in 1.0.** The Online Multiplayer menu doesn't connect yet; online play
+  arrives in the next update.
 - **SmartScreen warning.** The executables aren't code-signed. Click **More info**, then
   **Run anyway**.
 - **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and
@@ -221,9 +247,11 @@ Current rosters built into the game rather than installed as a mod:
   itself, inside `58410975\000D0000\`.
 
 **Where files are kept:** settings are in `nhl3on3.toml` next to the executable (command-line
-flags override it). Achievements (in `achievements\`) and the shader cache are in
-`Documents\nhl3on3\`. Logs are in
-the `logs` folder next to the executable.
+flags override it). Rosters and your portraits are in the `roster` folder. Achievements (in
+`achievements\`) and the shader cache are in `Documents\nhl3on3\`. Logs are in the `logs`
+folder next to the executable.
+
+**Reporting a problem:** include the version, your GPU and the `logs` folder.
 
 ---
 
@@ -233,12 +261,12 @@ This fork would not exist without:
 
 - **[Wndwsqrrl](https://github.com/Wndwsqrrl)**: author of
   [3on3NHL-recomp](https://github.com/Wndwsqrrl/3on3NHL-recomp), the original port. That
-  includes the recompilation setup, launcher, achievements, ReXGlue patches 0001 to 0003, the
-  Android build and the README this one replaces. This fork keeps their MIT license and
-  copyright notice.
+  includes the recompilation setup, launcher, achievements and ReXGlue patches 0001 to 0003.
+  This fork keeps their MIT license and copyright notice.
 - **[startupandhold](https://github.com/startupandhold)**: author of
   [3on3ArcadeRecomp](https://github.com/startupandhold/3on3ArcadeRecomp), which parts of the
-  code in `src/` are ported from (MIT). Their license is in
+  code in `src/` are ported from (MIT), including the front-end patcher and the online
+  groundwork. Their license is in
   [`dist/licenses/3on3ArcadeRecomp.txt`](dist/licenses/3on3ArcadeRecomp.txt).
 - **[ReXGlue](https://github.com/rexglue/rexglue-sdk)**: the static recompilation SDK and
   runtime the port is built on (BSD 3-Clause).
@@ -258,5 +286,5 @@ components keep their own licenses: see [THIRD_PARTY.md](THIRD_PARTY.md) and
 **3 on 3 NHL Arcade, its code and all of its assets are the property of Electronic Arts Inc.**
 NHL, the NHL Shield and NHL team names and logos are trademarks of the National Hockey League.
 Xbox and Xbox Live are trademarks of Microsoft. None of these are included in or licensed by
-this project. This is an unofficial, non-commercial fan project. It is **not affiliated with
-or endorsed by EA, the NHL or Microsoft in any way**. Please support official releases.
+this project. This is an unofficial, non-commercial fan project. It is **not affiliated with or
+endorsed by EA, the NHL or Microsoft in any way**. Please support official releases.
