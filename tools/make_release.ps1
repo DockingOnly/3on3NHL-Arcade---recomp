@@ -10,6 +10,8 @@
       buildkit\kit.json         kit version; the launcher offers a rebuild when it changes
       buildkit\source\          this repository's sources (CMakeLists.txt, src\, *.toml, ...)
       buildkit\sdk\             the installed, patched ReXGlue SDK, Release files only
+      roster\                   the 2026-27 roster (roster.json, version.txt, shipped headshots\)
+                                and an empty headshots-user\ for the player's own portraits
       README.txt, licenses\
 
 .PARAMETER SdkDir
@@ -36,7 +38,7 @@ if (-not (Test-Path (Join-Path $SdkDir 'lib\cmake\rexglue\rexglueConfig.cmake'))
 }
 # A release must match a commit: the kit copies the working tree, not HEAD.
 $dirty = git -C $repo status --porcelain --untracked-files=no -- CMakeLists.txt src thirdparty `
-    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist generated/rexglue.cmake
+    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist roster generated/rexglue.cmake
 if ($dirty) { throw "Uncommitted changes in files the release ships; commit them first:`n$($dirty -join "`n")" }
 if (-not $Version) {
     $Version = ([xml](Get-Content (Join-Path $repo 'launcher\Nhl3on3Launcher.csproj'))).Project.PropertyGroup.Version | Select-Object -First 1
@@ -109,6 +111,27 @@ $commit = (git -C $repo rev-parse --short HEAD).Trim()
 Copy-Item (Join-Path $repo 'dist\README.txt') $OutDir
 Copy-Item -Recurse (Join-Path $repo 'dist\licenses') (Join-Path $OutDir 'licenses')
 Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $OutDir 'licenses\nhl3on3.txt')
+
+# --- roster: the game finds roster\roster.json next to nhl3on3.exe (or a folder above it) ---
+# Only tracked files ship: personal portraits (headshots-user\) and backups are gitignored.
+$roster = Join-Path $OutDir 'roster'
+$rosterFiles = @(git -C $repo ls-files roster)
+if ($LASTEXITCODE -ne 0 -or -not ($rosterFiles -contains 'roster/roster.json')) { throw 'roster/roster.json is not tracked.' }
+foreach ($f in $rosterFiles) {
+    $dest = Join-Path $OutDir $f
+    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    Copy-Item (Join-Path $repo $f) $dest
+}
+New-Item -ItemType Directory -Force (Join-Path $roster 'headshots-user') | Out-Null
+Set-Content (Join-Path $roster 'headshots-user\README.txt') @'
+Your own player portraits go here.
+
+Name a PNG like the player's "headshot" in ..\roster.json (for example mcdavid.png for
+Connor McDavid). The next time the game starts, it replaces that player's portrait in the
+lineup screens and the switch list. Any landscape picture works; 934 x 506 pixels looks best.
+
+Portraits here only change your copy of the game. They are never packed or shared.
+'@
 
 # --- guard: nothing from the game, and no prebuilt game ------------------------------
 $forbidden = Get-ChildItem -Recurse -File $OutDir | Where-Object {
