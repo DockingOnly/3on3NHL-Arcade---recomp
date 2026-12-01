@@ -5,8 +5,9 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is a pre-alpha test build. Expect bugs; when you report one, include the
-version shown in the launcher and the files in the logs folder.
+This is version 1.0: the whole offline game, with 2026-27 rosters. Online play
+comes in the next update. If you find a bug, include the version shown in the
+launcher and the files in the logs folder when you report it.
 
 Setup
 -----
@@ -40,10 +41,24 @@ Controls
 Xbox and PlayStation controllers work. If a PlayStation controller is not detected,
 close Steam (Steam Input can take over the controller) and start the game again.
 
+Rosters and portraits
+---------------------
+The game uses the 2026-27 rosters in the roster folder: 43 of today's NHL stars.
+The game writes them into your copy every time it starts; the original files are
+kept. To play with the original 2008-09 players, turn on "Switch to the original
+2008-09 rosters" in the launcher (or set roster_edition = "original" in
+nhl3on3.toml). The change applies the next time the game starts.
+
+New players show a neutral silhouette. To use your own portrait for a player, put
+a PNG in roster\headshots-user\ named like that player's "headshot" in
+roster\roster.json (for example mcdavid.png). Any landscape picture works;
+934 x 506 pixels looks best. Your portraits only change your copy of the game.
+
 Achievements
 ------------
 Choose Achievements in the main menu, or press F7 in-game, to see them. Unlocks are saved in Documents\nhl3on3\achievements.
-The two online achievements (Let's Play, Team Player) can't be earned yet.
+The two online achievements (Let's Play, Team Player) can be earned once online
+play arrives in the next update.
 
 Settings
 --------
@@ -65,7 +80,8 @@ Shift (or LB + RB on a controller) while the game starts.
 
 Known issues
 ------------
-- Online play (Xbox Live menu) is not available.
+- Online play (Online Multiplayer menu) is not available yet; it comes in the
+  next update. This version contacts no server.
 
 Licenses are in the licenses folder.
 

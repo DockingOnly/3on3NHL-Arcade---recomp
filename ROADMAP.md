@@ -1,8 +1,8 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-`59bb720` (Nov 28, 2026) on `release/0.1.0-prealpha`. The latest release is
-v0.1.0-prealpha.7, so anything marked 🟡 is in the code but not in a release yet, or not finished.
+v1.0.0 (Dec 1, 2026), the first full release. Anything marked 🟡 is in the code but not
+finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
 
@@ -22,7 +22,7 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   saved to `nhl3on3.toml`, with a restart prompt (also from the pause menu and match setup), a
   rollback and a boot key to reset them.
 - ⬜ **DLSS** (and possibly other upscalers) on supported GPUs.
-- 🟡 **Controller-aware button prompts.** With a PlayStation pad connected as the game starts
+- ✅ **Controller-aware button prompts** (since 1.0.0). With a PlayStation pad connected as the game starts
   (or `button_prompts = "playstation"`), the face buttons, bumpers, triggers, sticks (L/R,
   L3/R3), Start (Options), Back (Create) and Guide (a home button) are redrawn as
   PlayStation ones (`tools/button_prompts.py`). The PS3 art left on the disc is used for the
@@ -32,7 +32,7 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   input, online) are not. The controller on the "ADVANCE" banner and the other Xbox pad
   icons are repainted or pointed at the PS3 pad. Checked in game (menus, help bar, team
   select, lineups, loading screen, ADVANCE banner, pause menu, How to Play); How to Play's
-  skill-stick page is not checked yet. Not released yet. Still Xbox art: the D-pad, which looks alike on both pads. The choice is
+  skill-stick page is not checked yet. Still Xbox art: the D-pad, which looks alike on both pads. The choice is
   made once at startup.
 
 ## Achievements
@@ -69,17 +69,17 @@ The plan is to report a signed-in profile to the game and point it at a communit
 
 Current rosters built into the game rather than installed as a mod.
 
-- 🟡 **2026-27 rosters by default** for the 43 arcade-star slots, shipped as a `roster.json`.
+- ✅ **2026-27 rosters by default** for the 43 arcade-star slots, shipped as a `roster.json`.
   The loader (`src/nhl3on3_roster.cpp`, `ApplyRoster`) runs at every startup right after the
   front-end patch, so a rebuilt `data0.big` (new patch, or a button-prompt switch) gets the
-  roster back straight away. A draft 43-player `roster/roster.json` exists (all 32 teams; VGK
+  roster back straight away. The 43-player `roster/roster.json` covers (all 32 teams; VGK
   and SEA players use stand-in team codes, real team in `nhl_team`). Players with no portrait
   get `roster/headshots/_silhouette.png`; original stars keeping their own slot (Crosby,
-  Ovechkin) keep their 2009 portrait. Still to do: ship `roster/` in the release zip.
-- 🟡 **Classic 2008-09 rosters:** the launcher's "Switch to the original 2008-09 rosters"
+  Ovechkin) keep their 2009 portrait. The release zip ships `roster/` since 1.0.0.
+- ✅ **Classic 2008-09 rosters** (since 1.0.0): the launcher's "Switch to the original 2008-09 rosters"
   switch sets `roster_edition = "original"` in `nhl3on3.toml`, and the game puts its own
   rosters back at the next start. It's the only control that changes the roster.
-- 🟡 **Your own portraits:** a PNG in `roster/headshots-user/` named like a shipped headshot
+- ✅ **Your own portraits** (since 1.0.0): a PNG in `roster/headshots-user/` named like a shipped headshot
   wins over it, in your copy only (never packed, not part of the online roster id).
 - ⬜ **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, plus Seattle and Vegas.
 - ⬜ **Portraits** from openly licensed photos (credited). The neutral silhouette fallback is in.
@@ -96,7 +96,7 @@ Current rosters built into the game rather than installed as a mod.
 
 ## Launcher
 
-- ✅ Sets the game up from your XBLA package (in the pre-alpha releases).
+- ✅ Sets the game up from your XBLA package.
 - ⬜ Installing and choosing mods.
 - ⬜ An achievements page that works without starting the game.
 - ⬜ Update checks for new releases.
