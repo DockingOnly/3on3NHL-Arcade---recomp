@@ -8,6 +8,7 @@ project(nhl3on3 LANGUAGES CXX)
 set(REXGLUE_HOST_CODEGEN "" CACHE FILEPATH "Path to host rexglue executable for cross-compilation")
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # compile_commands.json for clangd
 
 # -O3 breaks the in-game scoreboard; Release uses -O2 like RelWithDebInfo, which renders correctly.
 string(REPLACE "-O3" "-O2" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
