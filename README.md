@@ -41,7 +41,7 @@ Legend: ✅ done · 🚧 work in progress
 | 60 fps at native resolution | ✅ |
 | Higher internal resolution (2x and 3x at 60 fps) | ✅ |
 | Video options in the game's own menu (**Help & Options › Visual**) | ✅ |
-| Menus, intro movies and full matches | 🚧 |
+| Menus, intro movies and full matches | ✅ |
 | Xbox and PlayStation controllers | 🚧 |
 | Achievements (**Achievements** menu item or **F7**, saved between sessions) | 🚧 |
 | Launcher that builds the game from your own copy (in the pre-alpha releases) | 🚧 |
