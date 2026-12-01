@@ -1,7 +1,8 @@
 // Applies roster/roster.json on startup. Same edits as tools/roster_mod.py:
 // custom players take an original arcade-star slot, and a headshot in
 // roster/headshots/ replaces that slot's portrait. A file of the same name in
-// roster/headshots-user/ (the player's own portraits, never shipped) wins over it. Uncompressed portraits
+// roster/headshots-user/ (the player's own portraits, never shipped) wins over it,
+// and players with neither get roster/headshots/_silhouette.png. Uncompressed portraits
 // (unpacked size 0); a RefPack blob larger than its payload crashes the
 // switch list.
 
@@ -1015,14 +1016,33 @@ std::string ReadVersion(const fs::path& roster_dir) {
   return bytes ? Trim(std::string(bytes->begin(), bytes->end())) : "0";
 }
 
-// The player's own portrait for this headshot if there is one
-// (roster/headshots-user/<same file name>), else the shipped one.
-fs::path HeadshotPath(const fs::path& roster_dir, const std::string& headshot) {
+// Shipped stand-in for players whose portrait doesn't exist yet: a neutral head and
+// shoulders, framed like the game's own portraits.
+constexpr const char* kSilhouette = "headshots/_silhouette.png";
+
+// The player's own portrait (roster/headshots-user/<same file name>), never shipped.
+fs::path UserHeadshot(const fs::path& roster_dir, const std::string& headshot) {
   std::error_code ec;
   if (headshot.empty()) return {};
   const fs::path user = roster_dir / "headshots-user" / fs::path(headshot).filename();
-  if (fs::is_regular_file(user, ec)) return user;
-  return roster_dir / headshot;
+  return fs::is_regular_file(user, ec) ? user : fs::path();
+}
+
+// The shipped portrait, else the shipped silhouette; empty if neither exists.
+fs::path ShippedHeadshot(const fs::path& roster_dir, const std::string& headshot) {
+  std::error_code ec;
+  if (!headshot.empty() && fs::is_regular_file(roster_dir / headshot, ec)) return roster_dir / headshot;
+  const fs::path silhouette = roster_dir / kSilhouette;
+  return fs::is_regular_file(silhouette, ec) ? silhouette : fs::path();
+}
+
+bool IsSilhouette(const fs::path& path) { return path.filename() == fs::path(kSilhouette).filename(); }
+
+// The portrait a player gets: their own if there is one, else the shipped one, else the
+// silhouette. Empty when there is none of these (the player is then skipped).
+fs::path HeadshotPath(const fs::path& roster_dir, const std::string& headshot) {
+  const fs::path user = UserHeadshot(roster_dir, headshot);
+  return user.empty() ? ShippedHeadshot(roster_dir, headshot) : user;
 }
 
 // Content-only fingerprint so the same zip matches on every machine. The UI
@@ -1034,11 +1054,9 @@ std::string Fingerprint(const fs::path& roster_path, const std::vector<Player>& 
   out += "version=";
   out += ReadVersion(roster_path.parent_path());
   out.push_back('\n');
-  std::error_code ec;
   for (const auto& player : players) {
-    if (player.headshot.empty()) continue;
     const fs::path path = HeadshotPath(roster_path.parent_path(), player.headshot);
-    if (!fs::is_regular_file(path, ec)) continue;
+    if (path.empty()) continue;
     const auto file = ReadFile(path);
     out += path.parent_path().filename().string() + "/" + path.filename().string();
     out.push_back(' ');
@@ -1058,20 +1076,18 @@ std::string OnlineIdFrom(const fs::path& roster_path, const std::vector<Player>&
   std::string out = "version=";
   out += ReadVersion(roster_path.parent_path());
   out.push_back('\n');
-  std::error_code ec;
   for (const auto& player : players) {
-    if (player.headshot.empty()) continue;
-    const fs::path path = roster_path.parent_path() / player.headshot;
-    if (!fs::is_regular_file(path, ec)) {
-      // A personal portrait doesn't change the match, but it does bring in a player
-      // the shipped roster would skip, so record that (not the image).
-      if (fs::is_regular_file(HeadshotPath(roster_path.parent_path(), player.headshot), ec)) {
+    const fs::path path = ShippedHeadshot(roster_path.parent_path(), player.headshot);
+    if (path.empty()) {
+      // A personal portrait doesn't change the match, but with no shipped portrait or
+      // silhouette it brings in a player the shipped roster skips: record that, not the image.
+      if (!UserHeadshot(roster_path.parent_path(), player.headshot).empty()) {
         out += player.first + " " + player.last + " user\n";
       }
       continue;
     }
     const auto file = ReadFile(path);
-    out += player.headshot;
+    out += path.parent_path().filename().string() + "/" + path.filename().string();
     out.push_back(' ');
     out += std::to_string(file ? Crc32Mpeg2(file->data(), file->size()) : 0);
     out.push_back('\n');
@@ -1202,6 +1218,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
   struct Applied {
     Player player;
     size_t row;
+    bool own_slot = false;  // an original star keeping their own slot (and portrait)
   };
   std::vector<Applied> applied;
   for (const auto& player : ready) {
@@ -1210,6 +1227,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
     const std::string name = player.first + " " + player.last;
     const auto existing = players.Find(player.first, player.last);
     size_t row = 0;
+    bool own_slot = false;
     if (!player.replaces.empty()) {
       auto found = find_star(player.replaces);
       if (!found) Fail(name + " replaces " + player.replaces + ", who is not an arcade star");
@@ -1217,6 +1235,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
       REXLOG_INFO("[roster] {} replaces {} (id {})", name, player.replaces, players.Num(row, kId));
     } else if (existing && stars.contains(players.Num(*existing, kId))) {
       row = *existing;
+      own_slot = true;
       REXLOG_INFO("[roster] {} keeps arcade id {}", name, players.Num(row, kId));
     } else {
       const char group = GroupOf(position);
@@ -1288,12 +1307,14 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
       players.SetNum(row, kDay, std::stoi(player.birth.substr(8, 2)));
     }
     if (!player.place.empty()) players.SetStr(row, kBirthplace, player.place);
-    applied.push_back({player, row});
+    applied.push_back({player, row, own_slot});
   }
 
   for (const auto& item : applied) {
     const fs::path shot = HeadshotPath(roster_path.parent_path(), item.player.headshot);
-    if (!fs::is_regular_file(shot, ec)) continue;
+    if (shot.empty()) continue;
+    // Original stars keep their own portrait rather than the silhouette.
+    if (item.own_slot && IsSilhouette(shot)) continue;
     const Image image = ReadPng(shot);
     const std::string id = std::to_string(players.Num(item.row, kId));
     struct Spec {

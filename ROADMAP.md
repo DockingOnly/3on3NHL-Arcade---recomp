@@ -73,15 +73,16 @@ Current rosters built into the game rather than installed as a mod.
   The loader (`src/nhl3on3_roster.cpp`, `ApplyRoster`) runs at every startup right after the
   front-end patch, so a rebuilt `data0.big` (new patch, or a button-prompt switch) gets the
   roster back straight away. A draft 43-player `roster/roster.json` exists (all 32 teams; VGK
-  and SEA players use stand-in team codes, real team in `nhl_team`). Still to do: ship
-  `roster/` in the release zip, and a silhouette for players with no shipped portrait.
+  and SEA players use stand-in team codes, real team in `nhl_team`). Players with no portrait
+  get `roster/headshots/_silhouette.png`; original stars keeping their own slot (Crosby,
+  Ovechkin) keep their 2009 portrait. Still to do: ship `roster/` in the release zip.
 - 🟡 **Classic 2008-09 rosters:** the launcher's "Switch to the original 2008-09 rosters"
   switch sets `roster_edition = "original"` in `nhl3on3.toml`, and the game puts its own
   rosters back at the next start. It's the only control that changes the roster.
 - 🟡 **Your own portraits:** a PNG in `roster/headshots-user/` named like a shipped headshot
   wins over it, in your copy only (never packed, not part of the online roster id).
 - ⬜ **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, plus Seattle and Vegas.
-- ⬜ **Portraits** from openly licensed photos (credited), with a neutral silhouette fallback.
+- ⬜ **Portraits** from openly licensed photos (credited). The neutral silhouette fallback is in.
 - ⬜ **Secret players** unlocked with a controller code, an achievement or a number of wins.
 
 ## Carried over from upstream

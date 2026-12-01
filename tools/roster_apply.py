@@ -456,13 +456,26 @@ def bases(game_dir):
     return db + ".orig", big + ".preroster", bh + ".preroster"
 
 
+SILHOUETTE = "headshots/_silhouette.png"
+
+
 def headshot_path(roster_dir, headshot):
-    """The player's own portrait (roster/headshots-user/<same file name>) if there is
-    one, else the shipped headshot. Same rule as HeadshotPath in the loader."""
-    if not headshot:
-        return ""
-    user = os.path.join(roster_dir, "headshots-user", os.path.basename(headshot))
-    return user if os.path.isfile(user) else os.path.join(roster_dir, headshot)
+    """The player's own portrait (roster/headshots-user/<same file name>), else the
+    shipped headshot, else the shipped silhouette; "" if none exists. Same rule as
+    HeadshotPath in the loader."""
+    if headshot:
+        user = os.path.join(roster_dir, "headshots-user", os.path.basename(headshot))
+        if os.path.isfile(user):
+            return user
+        shipped = os.path.join(roster_dir, headshot)
+        if os.path.isfile(shipped):
+            return shipped
+    silhouette = os.path.join(roster_dir, SILHOUETTE)
+    return silhouette if os.path.isfile(silhouette) else ""
+
+
+def is_silhouette(path):
+    return os.path.basename(path) == os.path.basename(SILHOUETTE)
 
 
 def build(game_dir, roster_path, dry_run):
@@ -480,17 +493,21 @@ def build(game_dir, roster_path, dry_run):
     players = Players(db)
     roster_dir = os.path.dirname(os.path.abspath(roster_path))
     ready, skipped = [], []
+    own_slot = set()  # original stars keeping their own slot (and portrait)
     for player in roster:
         path = headshot_path(roster_dir, player.get("headshot") or "")
         row = players.find(player["first_name"], player["last_name"])
-        if os.path.isfile(path) or (row is not None and has_portrait(players.rows[row][ID])):
+        is_star = row is not None and has_portrait(players.rows[row][ID])
+        if is_star and not player.get("replaces"):
+            own_slot.add(id(player))
+        if path or is_star:
             ready.append(player)
         else:
             skipped.append(f"{player['first_name']} {player['last_name']}")
     applied = apply_players(players, ready, has_portrait, print)
     for player, row in applied:
         path = headshot_path(roster_dir, player.get("headshot") or "")
-        if not os.path.isfile(path):
+        if not path or (id(player) in own_slot and is_silhouette(path)):
             continue
         image = xenos_texture.read_png(path)
         player_id = players.rows[row][ID]

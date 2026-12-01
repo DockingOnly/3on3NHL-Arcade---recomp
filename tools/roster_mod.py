@@ -79,6 +79,8 @@ TEMPLATES = {("G", "all_around"): "Henrik Lundqvist", ("G", "fast"): "Henrik Lun
 # The player's own portraits: a file here named like a shipped headshot wins over it in
 # their copy of the game. Never packed, and not part of the online roster id.
 USER_HEADSHOTS = "headshots-user"
+# Shipped stand-in for players with no portrait yet (original art, no credit needed).
+SILHOUETTE = "headshots/_silhouette.png"
 
 # Portrait sizes the loader writes (texture is cropped to the drawn area).
 LARGE = (467, 253)
@@ -301,6 +303,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     errors: list[str] = []
     warnings: list[str] = []
     personal = 0
+    silhouettes: list[str] = []
+    silhouette_ok = png_size(root / SILHOUETTE) is not None if (root / SILHOUETTE).is_file() else False
     seen_names: set[str] = set()
     seen_replaces: dict[str, str] = {}
 
@@ -372,7 +376,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                                     f"{user_path.name}); a release pack won't include it")
                 shot, shot_path = f"{USER_HEADSHOTS}/{user_path.name}", user_path
             if not shot_path.is_file():
-                warnings.append(f"{who}: headshot {shot} not found yet")
+                if not silhouette_ok:
+                    warnings.append(f"{who}: headshot {shot} not found yet")
             else:
                 size = png_size(shot_path)
                 if not size:
@@ -392,10 +397,13 @@ def cmd_check(args: argparse.Namespace) -> int:
                                         f"{LARGE[0]}:{LARGE[1]} from the centre "
                                         f"(run headshot to control the crop)")
         is_star = norm(name) in STAR_BY_NORM
-        if has_shot or is_star:
+        if not has_shot and silhouette_ok and not (is_star and not replaces):
+            silhouettes.append(name)  # original stars in their own slot keep their portrait
+        if has_shot or is_star or silhouette_ok:
             ready.append((p, name, pos, ptype, replaces))
         elif first:
-            warnings.append(f"{who}: no headshot yet, so the game skips this player")
+            warnings.append(f"{who}: no headshot yet and no {SILHOUETTE}, so the game skips "
+                            f"this player")
 
     # Slot assignment, same order and rules as ApplyRoster.
     keep = {norm(n) for n in KEEP}
@@ -449,8 +457,11 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"WARN  {w}")
     for e in errors:
         print(f"ERROR {e}")
+    if silhouettes:
+        print(f"\nThe silhouette stands in for {len(silhouettes)}: {', '.join(silhouettes)}")
     print(f"\n{len(players)} players, {len(ready)} ready ({personal} with your own portrait "
-          f"from {USER_HEADSHOTS}/), {len(secrets)} secret, {len(errors)} errors, "
+          f"from {USER_HEADSHOTS}/, {len(silhouettes)} with the silhouette), "
+          f"{len(secrets)} secret, {len(errors)} errors, "
           f"{len(warnings)} warnings")
     return 1 if errors else 0
 
