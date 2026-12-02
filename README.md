@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.2](https://img.shields.io/badge/version-1.2.2-brightgreen)
+![Version 1.2.3](https://img.shields.io/badge/version-1.2.3-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -262,7 +262,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.2** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.3** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
