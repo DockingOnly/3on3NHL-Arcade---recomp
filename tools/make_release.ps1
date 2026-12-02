@@ -22,13 +22,22 @@
 .PARAMETER Version
     Release version, written to buildkit\kit.json. Defaults to the launcher's <Version>.
 
+.PARAMETER LauncherExe
+    A launcher built by the Launcher workflow (.github/workflows/launcher.yml), signed through
+    SignPath, to ship instead of building one here. Its version must match the release. Get it
+    with: gh run download <run id> -n nhl3on3-launcher-signed -D out\ci-launcher
+
 .EXAMPLE
     pwsh tools/make_release.ps1 -SdkDir ..\rexglue-sdk\out\install\win-amd64 -Zip
+
+.EXAMPLE
+    pwsh tools/make_release.ps1 -LauncherExe "out\ci-launcher\NHL 3on3 Launcher.exe" -Zip
 #>
 param(
     [string]$SdkDir = (Join-Path $PSScriptRoot '..\..\rexglue-sdk\out\install\win-amd64'),
     [string]$Version,
     [string]$OutDir = (Join-Path $PSScriptRoot '..\out\release'),
+    [string]$LauncherExe,
     [switch]$Zip
 )
 
@@ -51,12 +60,23 @@ if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
-Write-Host "Publishing the launcher..."
-dotnet publish (Join-Path $repo 'launcher') -c Release -r win-x64 --self-contained `
-    -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none `
-    -p:Version=$Version -o $OutDir --nologo -v q
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+if ($LauncherExe) {
+    # The CI build, signed: check it is this version and really signed before shipping it.
+    $LauncherExe = (Resolve-Path $LauncherExe).Path
+    $exeVersion = (Get-Item $LauncherExe).VersionInfo.ProductVersion -replace '\+.*$', ''
+    if ($exeVersion -ne $Version) { throw "$LauncherExe is version $exeVersion, not $Version." }
+    $signature = Get-AuthenticodeSignature $LauncherExe
+    if ($signature.Status -ne 'Valid') { throw "$LauncherExe isn't validly signed ($($signature.Status))." }
+    Write-Host "Using the signed launcher ($($signature.SignerCertificate.Subject))..."
+    Copy-Item $LauncherExe (Join-Path $OutDir 'NHL 3on3 Launcher.exe')
+} else {
+    Write-Host "Publishing the launcher (unsigned)..."
+    dotnet publish (Join-Path $repo 'launcher') -c Release -r win-x64 --self-contained `
+        -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none `
+        -p:Version=$Version -o $OutDir --nologo -v q
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+}
 
 # --- build kit: sources -------------------------------------------------------------
 $kit = Join-Path $OutDir 'buildkit'

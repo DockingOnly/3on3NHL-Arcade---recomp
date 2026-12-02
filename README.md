@@ -328,8 +328,11 @@ video settings, PlayStation prompts and 2026-27 rosters.
   in `nhl3on3.toml`; see [Online play](#online-play-11).
 - **Online Team Play and created sessions are experimental.** The other player can drop out
   at Starting Lineups. Quick Ranked Versus Play (1 vs 1) is the mode that works.
-- **SmartScreen warning.** The executables aren't code-signed. Click **More info**, then
-  **Run anyway**.
+- **SmartScreen warning.** The launcher isn't code-signed yet (see
+  [Code signing policy](#code-signing-policy)). Either click **More info**, then **Run anyway**, or
+  before unzipping, right-click the downloaded zip, choose **Properties**, tick **Unblock** and
+  click **OK**: then nothing in the folder is flagged. The game itself is built on your PC, so it
+  never gets the warning.
 - **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and
   start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
@@ -369,6 +372,25 @@ This fork would not exist without:
   Xenia Canary (BSD 3-Clause).
 - All other third-party libraries (FFmpeg, SDL 3, Dear ImGui, spdlog, stb_image and more) are
   listed with their licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Code signing policy
+
+The launcher in each release is built from this repository by GitHub Actions
+([launcher.yml](.github/workflows/launcher.yml)). Signing it through the free SignPath Foundation
+program has been applied for; until then releases are unsigned. Once approved, every signature
+is approved by hand and the signed launcher shows SignPath Foundation as its publisher. The game
+executable is never signed or shipped: the launcher builds it on your PC from your own copy.
+
+- Committers and reviewers: [DockingOnly](https://github.com/DockingOnly)
+- Approvers: [DockingOnly](https://github.com/DockingOnly)
+
+**Privacy:** the launcher and the game send nothing anywhere unless you ask them to, with one
+exception. The launcher asks GitHub for the newest release at most twice a day, to tell you when
+an update is out; GitHub sees your IP address, as with any visit (see
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+Turn it off with `"CheckForUpdates": false` in `launcher.json`; it's also off when the game runs
+from RecompLauncher. Online play contacts the server you set in `nhl3on3.toml`, and only once
+you turn it on. **Report a problem** saves a zip on your PC and uploads nothing.
 
 ## License
 
