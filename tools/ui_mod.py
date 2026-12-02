@@ -941,6 +941,44 @@ def patch_create_session(apt_bytes, const_bytes):
                          (0x1A95, 0x1AE0)], pool_at, bytes(consts)
 
 
+def _point_screen_ids(apt_bytes, const_bytes, pool_at, sites, new_id):
+    """Rewrites each `getNamedMember <old screen id>` at `sites` (address,
+    expected bytes) to name `new_id` instead. Same size, same pool."""
+    data = bytearray(apt_bytes)
+    pool = frame_pool(apt_dis.Apt(apt_bytes, const_bytes), pool_at)
+    chunks = []
+    for at, want in sites:
+        expect(data, at, want)
+        chunks.append(Chunk(at, at + 2, [("getNamedMember", new_id)]))
+    assemble(data, chunks, pool)
+    return bytes(data), [(at, at + 2) for at, _ in sites], pool_at
+
+
+def patch_create_session_redirect(apt_bytes, const_bytes):
+    """createsession, which picks the create screen for the online mode.
+
+    Stock: Online Versus (flow state ONLINE_PLAYNOW) opens createcoop, the
+    full game's FIVE_ON_FIVE screen. Its Period Length / Rules / Injuries /
+    ... rows have no SessionParameter in this arcade game, so they show no
+    values, and the session it creates asks for game mode FIVE_ON_FIVE.
+
+    Patched: versus opens createarcade, the arcade screen quick match's
+    settings come from: Speed, Score and Power-ups, game mode ARCADE.
+    """
+    return _point_screen_ids(apt_bytes, const_bytes, 0xA0,
+                             [(0x26C, "af26")], "ONLINE_CREATE_ARCADE")
+
+
+def patch_custom_match_redirect(apt_bytes, const_bytes):
+    """custommatch, which picks the Custom Match (browse) screen. Its two
+    versus paths (the lobby room's default and flow state ONLINE_PLAYNOW)
+    open customarcade instead of customcoop, to list the ARCADE sessions
+    that versus Create Session now makes (see patch_create_session_redirect).
+    """
+    return _point_screen_ids(apt_bytes, const_bytes, 0xA0,
+                             [(0x183, "af19"), (0x238, "af19")], "ONLINE_CUSTOM_ARCADE")
+
+
 # Rows of Help & Options > Visual. The stock rows come first, as the game lists
 # them; the extra rows are NHL 09 Dynasty and Tournament rows the arcade
 # defines but never shows, borrowed for the runtime's video settings:
@@ -1192,11 +1230,12 @@ def patch_settings_screen(apt_bytes, const_bytes):
 
 
 # (archive entry, nested entry of the .apt, nested entry of the .const, patch)
-# patch_select_teams and patch_starting_lineups are left out: they drive the
-# team play lobby through GetControllerLogin requests (lobby_call above) that
-# this repository's src/nhl3on3_team_lobby.cpp does not answer yet. Add them
-# back here once it does, then re-run --emit-cpp.
+# patch_select_teams and patch_starting_lineups drive the team play lobby
+# through GetControllerLogin requests (lobby_call above), which
+# src/nhl3on3_team_lobby.cpp answers (codes 99-171, 200+, 1000+, 1100+, 1200+).
 PATCHES = [
+    ("fe/ion/game/screens/online/onlineselectteams.big", "0", "1", patch_select_teams),
+    ("fe/ion/game/screens/online/onlinestartinglineups.big", "0", "1", patch_starting_lineups),
     ("fe/ion/game/menus/mainmenuitems.big", "0", "1", patch_main_menu_items),
     ("fe/ion/game/screens/misc/pimpfullnhl.big", "0", "1", patch_pimp_full_nhl),
     ("fe/ion/external/ion_online/screens/online/lobby/lobbylist.big", "0", "1",
@@ -1210,6 +1249,10 @@ PATCHES = [
     *((f"fe/ion/game/screens/online/session/{name}.big", "0", "1", patch_online_text_color)
       for name in ("custom_nconsole", "customarcade", "customcoop", "customshootout",
                    "create_nconsole", "createshootout")),
+    ("fe/ion/game/screens/online/session/createsession.big", "0", "1",
+     patch_create_session_redirect),
+    ("fe/ion/game/screens/online/session/custommatch.big", "0", "1",
+     patch_custom_match_redirect),
     ("fe/ion/game/screens/online/session/createcoop.big", "0", "1", patch_create_session),
     ("fe/ion/game/screens/settings/gamesettingdata.big", "0", "1", patch_game_settings),
     ("fe/ion/external/ion_sports07/screens/misc/gamesettings.big", "0", "1",
