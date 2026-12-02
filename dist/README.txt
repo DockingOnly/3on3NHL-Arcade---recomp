@@ -63,8 +63,7 @@ roster\roster.json (for example mcdavid.png). Any landscape picture works;
 Achievements
 ------------
 Choose Achievements in the main menu, or press F7 in-game, to see them. Unlocks are saved in Documents\nhl3on3\achievements.
-The two online achievements (Let's Play, Team Player) aren't confirmed earnable
-online yet.
+The two online achievements (Let's Play, Team Player) are earned in online play.
 
 Online play
 -----------

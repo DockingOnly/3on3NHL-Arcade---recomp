@@ -160,8 +160,7 @@ Every player in the lineup screens and the player switch list has a portrait:
   kept between sessions.
 - Open the list from the **Achievements** item in the main menu or pause menu, or press
   **F7** anywhere.
-- The two online achievements, *Let's Play* and *Team Player*, aren't confirmed earnable
-  online yet.
+- The two online achievements, *Let's Play* and *Team Player*, are earned in online play.
 
 ### Menus and options
 
