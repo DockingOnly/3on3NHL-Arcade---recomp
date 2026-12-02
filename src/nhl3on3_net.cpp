@@ -2177,6 +2177,18 @@ extern "C" void __imp__sub_82767968(PPCContext& __restrict ctx, uint8_t* base);
 // The kernel keeps no session state, so a stale handle is just dropped.
 extern "C" REX_FUNC(sub_82767968) {
   const uint32_t session = ctx.r3.u32, host = ctx.r4.u32, info = ctx.r5.u32;
+  // The wrapper's own XUID (+136) is copied from NetConnStatus('xuid') when the
+  // session object is set up ('self'). If that runs before the lobby's +who
+  // has given the persona its XUID, it stays 0 for good: hosting then fails
+  // the host == self check (no SESS is ever published) and joining fails the
+  // local-user lookup (-1, state 17), so the console never leaves "searching"
+  // or Select Sides. Fill in the signed-in profile's XUID instead.
+  if (Online() && session && LoadBE32(base + session + 136) == 0 &&
+      LoadBE32(base + session + 140) == 0) {
+    StoreBE64(base + session + 136, UserXuid(0));
+    REXLOG_INFO("[mm] sess request: session {:08X} had no own XUID; using {:016X}", session,
+                UserXuid(0));
+  }
   if (Online() && session && LoadBE32(base + session + 100)) {
     const uint32_t state = LoadBE32(base + session + 112);
     if (state == 0 || state == 17) {
