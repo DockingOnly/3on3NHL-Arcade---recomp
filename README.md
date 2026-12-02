@@ -37,7 +37,7 @@ movies to full matches, has played on PC since 1.0.
 |---|---|
 | 🏒 **The full offline game** | Play Now, practice, every menu and intro movie, and full matches against the CPU or with friends on one PC |
 | 🖥️ **Up to 4K at 60 fps** | 2x (1440p) and 3x (2160p) internal resolution with sharp, correct text |
-| ⚙️ **Video settings in the game's own menu** | Resolution, Upscaling, Fullscreen, VSync, Letterbox and Texture Filtering, all usable with a controller |
+| ⚙️ **Video settings in the game's own menu** | Quality presets, Resolution, Anti-Aliasing, Upscaling, Fullscreen, VSync, Letterbox and Texture Filtering, all usable with a controller |
 | 🗓️ **2026-27 rosters** | 43 of today's NHL stars, with a switch back to the original 2008-09 players |
 | 🖼️ **Portraits you can replace** | A neutral silhouette by default; drop in your own picture of any player |
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
@@ -63,16 +63,23 @@ movies to full matches, has played on PC since 1.0.
   the game's text; this fork fixes that (ReXGlue patch 0004 ports the corrected
   `resolve_downscale` shader from Xenia Canary).
 - **Video settings in the game's menu.** **Help and Options › Settings › Visual Settings** has
-  Fullscreen, VSync, Letterbox, Texture Filtering, Resolution and Upscaling next to the game's
-  own camera options. Changes are saved to `nhl3on3.toml`. Resolution and Upscaling need a
-  restart, and the game tells you so when you leave the menu, whether from Help and Options,
-  the pause menu or a match setup.
+  Quality Preset, Fullscreen, VSync, Letterbox, Texture Filtering, Resolution, Upscaling and
+  Anti-Aliasing next to the game's own camera options. Changes are saved to `nhl3on3.toml`.
+  Resolution, Upscaling and Anti-Aliasing need a restart, and the game tells you so when you
+  leave the menu, whether from Help and Options, the pause menu or a match setup.
+- **Quality presets.** **Low** (1X, 2X anti-aliasing, FSR) is for integrated and older
+  graphics, **Medium** (2X, 2X anti-aliasing, FSR) for mid-range cards and **High** (3X, 4X
+  anti-aliasing, CAS) for 4K. Change any row afterwards and the preset shows **Custom**.
+- **Anti-aliasing.** 4X is the game's own; 2X takes about a sixth off the GPU load at 3X with
+  slightly rougher edges (ReXGlue patch 0015).
 - **Safe to experiment.** If a new video setting stops the game from reaching the main menu,
   the next start puts the old values back. Holding **Shift** (or **LB + RB**) while the game
   starts resets every video setting.
 - **Lighter on your hardware.** The GPU emulation no longer waits after each rendered image is
   copied, copies images back to the game only when the game actually reads them (about 15 MB
-  less a frame), and no longer holds the game up while those copies are in flight.
+  less a frame), and no longer holds the game up while those copies are in flight. The game's
+  main thread now sleeps while it waits for the GPU instead of keeping a CPU core at 100%,
+  which frees about one core for the GPU emulation on 4- and 6-core CPUs.
 - **Frame-rate overlay.** Press **F3** in game. The log also records the frame rate and where
   the frame time goes, which helps with bug reports.
 - **Overlays sized for your screen.** The achievements list, pop-ups and other overlays grow

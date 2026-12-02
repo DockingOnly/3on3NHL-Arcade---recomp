@@ -54,7 +54,9 @@ namespace {
 constexpr uint32_t kScriptToAdapter = 0x82FC2658;
 constexpr uint32_t kMaxScriptId = 127;
 
-enum class Apply { kLive, kUiThread, kRestart };
+// kPreset: the quality preset row, which has no value of its own but sets the
+// rows its presets name (kPresets).
+enum class Apply { kLive, kUiThread, kRestart, kPreset };
 
 struct Row {
   const char* setting;        // borrowed eSetting name, as in tools/ui_mod.py
@@ -71,7 +73,9 @@ struct Row {
 
 std::mutex g_mutex;
 // Order and choices match VISUAL_EXTRA_ROWS in tools/ui_mod.py.
-std::array<Row, 6> g_rows{{
+std::array<Row, 8> g_rows{{
+    {"DYNASTY_LENGTH", 76, "DYNASTY LENGTH", "QUALITY PRESET", "", Apply::kPreset, false,
+     {"low", "medium", "high", "custom"}},
     {"DYNASTY_SALARYCAP", 69, "NHL SALARY CAP", "FULLSCREEN", "fullscreen", Apply::kUiThread,
      false, {"false", "true"}},
     {"DYNASTY_CPU_TRADES", 77, "CPU TRADES", "VSYNC", "vsync", Apply::kLive, false,
@@ -84,7 +88,24 @@ std::array<Row, 6> g_rows{{
      "resolution_scale", Apply::kRestart, false, {"1", "2", "3"}},
     {"DYNASTY_TRADE_POPUPS", 74, "TRADE OFFER NOTIFICATIONS", "UPSCALING (RESTART)",
      "present_effect", Apply::kRestart, true, {"bilinear", "fsr", "cas"}},
+    // 1 sample would be lighter still, but breaks the ice's reflections in this game.
+    {"DYNASTY_ALLSTARGAME", 68, "ALL-STAR GAME", "ANTI-ALIASING (RESTART)", "msaa_max_samples",
+     Apply::kRestart, false, {"4", "2"}},
 }};
+
+// The quality presets, in the preset row's order: the choice of each row they set.
+// Low is for integrated and older GPUs, High for the 4K-at-60 machines.
+struct Preset {
+  const char* cvar;
+  const char* values[3];  // low, medium, high
+};
+constexpr Preset kPresets[] = {
+    {"resolution_scale", {"1", "2", "3"}},
+    {"msaa_max_samples", {"2", "2", "4"}},
+    {"present_effect", {"fsr", "fsr", "cas"}},
+    {"anisotropic_override", {"3", "4", "5"}},
+};
+constexpr int32_t kPresetCustom = 3;
 std::atomic<bool> g_mapped{false};
 std::function<void(std::function<void()>)> g_ui_thread;
 
@@ -163,6 +184,13 @@ void MapOnce(const uint8_t* base) {
   for (const auto& row : g_rows) {
     shared = shared || row.adapter_id == query;
   }
+  std::string running;
+  for (const auto& row : g_rows) {
+    if (row.apply != Apply::kPreset) {
+      running += fmt::format(" {}={}", row.cvar, rex::cvar::GetFlagByName(row.cvar));
+    }
+  }
+  REXLOG_INFO("[visual] running with{}", running);
   g_restart_query_adapter = shared ? kNoRow : query;
   if (shared) {
     REXLOG_WARN("[visual] no restart prompt: adapter setting {} is shared", query);
@@ -183,7 +211,24 @@ Row* Find(const uint8_t* base, uint32_t id) {
 // The choice showing the setting's current value. Values the menu does not
 // offer show as the nearest choice: no override, 1x or 2x anisotropic
 // filtering as off, the temporal FSR variants as FSR.
+Row* FindByCvar(std::string_view cvar);
+
 int32_t CurrentChoice(const Row& row) {
+  if (row.apply == Apply::kPreset) {
+    // The preset every row it sets matches, else Custom.
+    for (int32_t preset = 0; preset < kPresetCustom; ++preset) {
+      bool matches = true;
+      for (const auto& setting : kPresets) {
+        const Row* other = FindByCvar(setting.cvar);
+        matches = matches && other &&
+                  other->choices[CurrentChoice(*other)] == std::string_view(setting.values[preset]);
+      }
+      if (matches) {
+        return preset;
+      }
+    }
+    return kPresetCustom;
+  }
   if (row.pending >= 0) {
     return row.pending;
   }
@@ -194,12 +239,24 @@ int32_t CurrentChoice(const Row& row) {
   if (std::string_view(row.cvar) == "anisotropic_override" && value != "4" && value != "5") {
     value = value == "3" ? "3" : "0";
   }
+  if (std::string_view(row.cvar) == "msaa_max_samples" && value != "4") {
+    value = "2";
+  }
   for (size_t i = 0; i < row.choices.size(); ++i) {
     if (value == row.choices[i]) {
       return int32_t(i);
     }
   }
   return 0;
+}
+
+Row* FindByCvar(std::string_view cvar) {
+  for (auto& row : g_rows) {
+    if (row.cvar == cvar) {
+      return &row;
+    }
+  }
+  return nullptr;
 }
 
 // Caller holds g_mutex.
@@ -297,6 +354,36 @@ void UpdatePending() {
   }
 }
 
+// Caller holds g_mutex. Changes a row to a choice and saves it; window changes
+// (fullscreen) are added to on_ui_thread.
+void SetChoice(Row& row, int32_t value, std::vector<std::function<void()>>& on_ui_thread) {
+  if (value == CurrentChoice(row)) {
+    return;
+  }
+  const std::string choice = row.choices[value];
+  const std::string toml = row.quoted ? fmt::format("\"{}\"", choice) : choice;
+  REXLOG_INFO("[visual] {} = {}{}", row.title, choice,
+              row.apply == Apply::kRestart ? " (on restart)" : "");
+  switch (row.apply) {
+    case Apply::kRestart:
+      // Back to what the game runs with: nothing left to restart for.
+      row.pending = choice == rex::cvar::GetFlagByName(row.cvar) ? -1 : value;
+      UpdatePending();
+      break;
+    case Apply::kLive:
+      rex::cvar::SetFlagByName(row.cvar, choice);
+      break;
+    case Apply::kUiThread:
+      on_ui_thread.push_back([cvar = std::string(row.cvar), choice] {
+        rex::cvar::SetFlagByName(cvar, choice);
+      });
+      break;
+    case Apply::kPreset:
+      return;
+  }
+  nhl3on3::SaveConfigValue(row.cvar, toml);
+}
+
 }  // namespace
 
 namespace nhl3on3 {
@@ -317,7 +404,7 @@ bool GetVideoSetting(const uint8_t* base, uint32_t id, int32_t& value) {
 }
 
 bool SetVideoSetting(const uint8_t* base, uint32_t id, int32_t value) {
-  std::function<void()> on_ui_thread;
+  std::vector<std::function<void()>> on_ui_thread;
   {
     std::lock_guard lock(g_mutex);
     MapOnce(base);
@@ -334,33 +421,35 @@ bool SetVideoSetting(const uint8_t* base, uint32_t id, int32_t value) {
     if (value < 0 || size_t(value) >= row->choices.size() || value == CurrentChoice(*row)) {
       return true;
     }
-    const std::string choice = row->choices[value];
-    const std::string toml = row->quoted ? fmt::format("\"{}\"", choice) : choice;
-    REXLOG_INFO("[visual] {} = {}{}", row->title, choice,
-                row->apply == Apply::kRestart ? " (on restart)" : "");
-    switch (row->apply) {
-      case Apply::kRestart:
-        // Back to what the game runs with: nothing left to restart for.
-        row->pending = choice == rex::cvar::GetFlagByName(row->cvar) ? -1 : value;
-        UpdatePending();
-        break;
-      case Apply::kLive:
-        rex::cvar::SetFlagByName(row->cvar, choice);
-        break;
-      case Apply::kUiThread:
-        on_ui_thread = [cvar = std::string(row->cvar), choice] {
-          rex::cvar::SetFlagByName(cvar, choice);
-        };
-        break;
+    if (row->apply == Apply::kPreset) {
+      // Custom changes nothing: it is what the rows show when they match no preset.
+      if (value == kPresetCustom) {
+        return true;
+      }
+      REXLOG_INFO("[visual] {} = {}", row->title, row->choices[value]);
+      for (const auto& setting : kPresets) {
+        Row* other = FindByCvar(setting.cvar);
+        if (!other) {
+          continue;
+        }
+        for (size_t i = 0; i < other->choices.size(); ++i) {
+          if (other->choices[i] == std::string_view(setting.values[value])) {
+            SetChoice(*other, int32_t(i), on_ui_thread);
+          }
+        }
+      }
+    } else {
+      SetChoice(*row, value, on_ui_thread);
     }
-    SaveConfigValue(row->cvar, toml);
-    if (on_ui_thread && g_ui_thread) {
-      g_ui_thread(std::move(on_ui_thread));
-      on_ui_thread = nullptr;
+    if (g_ui_thread) {
+      for (auto& work : on_ui_thread) {
+        g_ui_thread(std::move(work));
+      }
+      on_ui_thread.clear();
     }
   }
-  if (on_ui_thread) {
-    on_ui_thread();
+  for (auto& work : on_ui_thread) {
+    work();
   }
   return true;
 }
@@ -375,8 +464,10 @@ void StartVideoSettings(const std::filesystem::path& config_path, bool reset) {
   g_pending_path = config_path.parent_path() / "video.pending";
   if (reset) {
     for (const auto& row : g_rows) {
-      RemoveConfigValue(row.cvar);
-      rex::cvar::ResetToDefault(row.cvar);
+      if (row.apply != Apply::kPreset) {
+        RemoveConfigValue(row.cvar);
+        rex::cvar::ResetToDefault(row.cvar);
+      }
     }
     RemovePending();
     g_notice = "VIDEO SETTINGS ARE BACK TO THEIR DEFAULTS";

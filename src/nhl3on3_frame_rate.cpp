@@ -30,6 +30,10 @@ REXCVAR_DEFINE_INT32(present_interval, -1, "NHL3on3/Video",
 REXCVAR_DEFINE_BOOL(fps_log, false, "NHL3on3/Video",
                     "Log the frame rate and the game's present interval every 5 seconds");
 
+REXCVAR_DEFINE_UINT32(hitch_log_ms, 0, "NHL3on3/Video",
+                      "Log every frame that takes at least this many milliseconds (0 = off), to "
+                      "find stutter such as shaders compiling");
+
 namespace nhl3on3 {
 namespace {
 
@@ -47,10 +51,18 @@ void CountFrame(uint32_t game_interval, uint32_t used_interval) {
   static Clock::time_point log_start = window_start;
   static uint32_t log_frames = 0;
 
+  static Clock::time_point last_frame = window_start;
   g_frame_count.fetch_add(1, std::memory_order_relaxed);
   ++window_frames;
   ++log_frames;
   const auto now = Clock::now();
+  if (const uint32_t hitch_ms = REXCVAR_GET(hitch_log_ms)) {
+    const double frame_ms = std::chrono::duration<double, std::milli>(now - last_frame).count();
+    if (frame_ms >= hitch_ms) {
+      REXLOG_INFO("[video] long frame: {:.1f} ms", frame_ms);
+    }
+  }
+  last_frame = now;
   const double window = std::chrono::duration<double>(now - window_start).count();
   if (window >= 0.5) {
     g_fps.store(window_frames / window, std::memory_order_relaxed);

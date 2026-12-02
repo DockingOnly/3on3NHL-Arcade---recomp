@@ -990,12 +990,14 @@ def patch_custom_match_redirect(apt_bytes, const_bytes):
 VISUAL_ROWS = ("CAMERA_SETTING", "HOME_TEAM_PERSPECTIVE", "CONTROL_INDICATOR", "PUCK_TRAILS")
 OFF, ON = ("ltxt", "Off"), ("ltxt", "On")
 VISUAL_EXTRA_ROWS = (
+    ("DYNASTY_LENGTH", 76, ("LOW", "MEDIUM", "HIGH", "CUSTOM")),     # quality preset
     ("DYNASTY_SALARYCAP", 69, (OFF, ON)),                          # fullscreen
     ("DYNASTY_CPU_TRADES", 77, (OFF, ON)),                         # vsync
     ("DYNASTY_SEASON_OVERTIME_LOSS", 70, (OFF, ON)),               # present_letterbox
     ("DYNASTY_PLAYOFFS_LENGTH", 71, (OFF, "4X", "8X", "16X")),       # anisotropic_override
     ("DYNASTY_PLAYOFFS_TIE_BREAK", 72, ("1X", "2X", "3X")),          # resolution_scale
     ("DYNASTY_TRADE_POPUPS", 74, ("BILINEAR", "FSR", "CAS")),        # present_effect
+    ("DYNASTY_ALLSTARGAME", 68, ("4X", "2X")),                       # msaa_max_samples
 )
 # The settings adapter keys settings by its own id, which the game looks up
 # from the script's (src/nhl3on3_video_settings.cpp). Several Dynasty and
@@ -1005,10 +1007,12 @@ VISUAL_EXTRA_ROWS = (
 #
 # The labels' strings take the place of these, which only the labels of rows
 # the arcade never shows use (Playoff and Elimination Series Length, All-Star
-# Game, Overtime Loss, Round Robin Play Type).
+# Game, Overtime Loss, Round Robin Play Type, Starting Rosters, Trade and Waiver
+# Popups).
 VISUAL_LABEL_STRINGS = {
     "1X": "BestOf3", "2X": "BestOf5", "3X": "BestOf7", "4X": "EastVsWest", "8X": "WorldVsNA",
     "16X": "1Point", "BILINEAR": "SingleKnockout", "FSR": "0Points", "CAS": "TXT_ALL_POOLS",
+    "LOW": "TXT_POOL_ONLY", "MEDIUM": "Default", "HIGH": "TXT_STARS_ONLY", "CUSTOM": "Current",
 }
 # Body [start, end) of each borrowed row's labels and values functions, with
 # its original bytes. None: the function already fits (Off / On, or 0, 1, 2).
@@ -1027,6 +1031,13 @@ VISUAL_ROW_FUNCTIONS = {
     "DYNASTY_TRADE_POPUPS": (
         (0x6294, 0x62B4, "a302a95ab901a22c52a2315ab901a22c52a302095ab901a22c52b503a22d403e"),
         None),
+    # Values 0, 1 already; the labels were the All-Star Game formats.
+    "DYNASTY_ALLSTARGAME": (
+        (0x5FC4, 0x5FDC, "a3029a5ab901a22c52a3029b5ab901a22c52b502a22d403e"), None),
+    # Both asked the game's settings adapter for the Dynasty Length choices.
+    "DYNASTY_LENGTH": (
+        (0x639C, 0x63BB, "b901af0faf10a301b64eb901af0faf12a301b54eb502b901af14a30203523e"),
+        (0x6360, 0x637F, "b901af0faf10a301b64eb901af0faf12a301b54eb502b901af14a30202523e")),
 }
 # goToPreviousScreen (leaving the settings screen). LEAVE_START: its trace
 # and the first test of the context dispatch (Play Now), which runs on to
@@ -1045,6 +1056,12 @@ LEAVE_POPUP_CALLBACK, LEAVE_NO_SAVE, LEAVE_END = 0x1B74, 0x1BB0, 0x1BBC
 LEAVE_BE_A_PRO_TEST, LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END = 0x195C, 0x1A68, 0x1AA8
 LEAVE_TRACE = "gameSettingData.goToPreviousScreen()"
 RESTART_QUERY = 75
+# onChangeCallback's Be a Pro Behaviour test (Created Plays' follows it), the
+# Goalie Mode branch's redraw of every row, and Created Plays' branch.
+# REDRAW_ABOVE: the borrowed video rows are the eSettings above it (66-87),
+# with a few stock rows (88-127) that a redraw leaves as they are.
+ON_CHANGE_BAP_TEST, ON_CHANGE_REFRESH, ON_CHANGE_CREATED_PLAYS = 0x1F98, 0x204C, 0x2140
+REDRAW_ABOVE = 65
 # categories[VISUAL].settings = [...]; then, in Be a Pro only, push
 # POSITIONAL_INDICATORS. Be a Pro is not in the arcade, so the whole range is
 # free for the new list.
@@ -1185,8 +1202,26 @@ def patch_game_settings(apt_bytes, const_bytes):
     ]))
     chunks.append(Chunk(LEAVE_POPUP_CALLBACK, LEAVE_POPUP_CALLBACK + 3,
                         [("pushConst", "goToPreviousScreen")]))
+    # onChangeCallback (a row's value changed): stock, Goalie Mode redraws every
+    # row's value (ON_CHANGE_REFRESH, rc.refresh()), and Be a Pro Behaviour has
+    # a branch of its own. Patched: in place of the Be a Pro test (not in the
+    # arcade), a change to any row above REDRAW_ABOVE redraws them all, so the
+    # quality preset row shows the rows it set, and a row changed by hand turns
+    # the preset to Custom. The Created Plays test after it stays, moved along.
+    expect(data, ON_CHANGE_BAP_TEST, "b900b902af0faf10af11669d00000114"
+                                     "b900b902af0faf10af44669d00000188")
+    chunks.append(Chunk(ON_CHANGE_BAP_TEST, ON_CHANGE_BAP_TEST + 32, [
+        ("pushRegister", 0), ("pushByte", REDRAW_ABOVE), ("greater",),
+        ("branchIfTrue", ON_CHANGE_REFRESH),
+        ("pushRegister", 0), ("pushRegister", 2), ("getNamedMember", "Settings"),
+        ("getNamedMember", "eSetting"), ("getNamedMember", "CREATED_PLAYS"), ("strictEquals",),
+        ("branchIfTrue", ON_CHANGE_CREATED_PLAYS),
+        # Fills the range, so the code runs on into the next test without a jump.
+        ("pushZero",), ("pop",), ("pushZero",), ("pop",),
+    ]))
     ranges += [(LEAVE_START, LEAVE_DISPATCH + 0x10), (LEAVE_BE_A_PRO_TEST, LEAVE_BE_A_PRO_TEST + 0x20),
-               (LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END), (LEAVE_DEFAULT, LEAVE_END)]
+               (LEAVE_BE_A_PRO, LEAVE_BE_A_PRO_END), (LEAVE_DEFAULT, LEAVE_END),
+               (ON_CHANGE_BAP_TEST, ON_CHANGE_BAP_TEST + 0x20)]
     assemble(data, chunks, pool)
     return bytes(data), ranges, pool_at, bytes(consts)
 

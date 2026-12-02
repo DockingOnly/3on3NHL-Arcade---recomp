@@ -14,7 +14,11 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   (ReXGlue patches 0004 and 0008–0010), since 0.1.0-prealpha.4.
 - 🟡 **Overall performance, aimed at lighter hardware.** Patch 0011 copies rendered images back
   to the game only when it reads them (about 15 MB less copying a frame), since
-  0.1.0-prealpha.7. More is still to do, such as an option to lower the anti-aliasing.
+  0.1.0-prealpha.7. Not released yet: the game's waits for the GPU sleep instead of spinning
+  (`src/nhl3on3_gpu_wait.cpp`, about one CPU core freed), an Anti-Aliasing row (4X or 2X,
+  patch 0015) and Low / Medium / High quality presets in Visual Settings. Shader compiling
+  was measured: a first run drops 3 frames on team select and one 84 ms frame as the first
+  match starts, then the shader cache covers it (`hitch_log_ms` logs long frames).
 - ⬜ **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so this needs
   interpolated frames or rendering decoupled from the logic.
 - ✅ **Video options in the game's own menu** (Help & Options › Visual), since
