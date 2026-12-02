@@ -1,0 +1,157 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "3 on 3 NHL Arcade",
+  "repo": "DockingOnly/3on3NHL-Arcade---recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of 3 on 3 NHL Arcade (Xbox Live Arcade, title ID 58410975): the package file inside 58410975\\000D0000, or an unpacked copy with default.xex.",
+      "help": "The package's name is a long string of letters and digits, with no file type.",
+      "formats": [{ "type": "file" }, { "type": "folder" }],
+      "check": { "ids": ["58410975"] }
+    }
+  ],
+  "prepare": {
+    "program": ["NHL 3on3 Launcher.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Builds the PC version from your copy: about 5 to 30 minutes, once",
+    "done": ["{install}/nhl3on3.exe", "{install}/nhl3on3.build.json"],
+    "keeps_copy": true,
+    "options": [
+      {
+        "id": "vs_build_tools",
+        "label": "Microsoft Visual Studio Build Tools",
+        "note": "The game is compiled on your PC with them: installed if this PC doesn't have them (a few GB to download, about 10 GB on disk).",
+        "os": ["windows"],
+        "required": true,
+        "args": ["--accept-vs-license"],
+        "license": { "name": "Microsoft Visual Studio Build Tools license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
+      }
+    ]
+  },
+  "start": {
+    "program": ["NHL 3on3 Launcher.exe"],
+    "args": ["--play", "--user_data_root={data}"]
+  },
+  "saves": ["{data}", "{install}/nhl3on3.toml"],
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{install}/nhl3on3.toml" }]
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{install}/game" }],
+    "saves": [{ "path": "{data}" }],
+    "logs": [{ "path": "{install}/logs" }]
+  },
+  "exit_codes": {
+    "4101": "The game hasn't been built yet. Press Set Up Again on the game's page."
+  },
+  "looks": { "graphics": "d3d12" },
+  "system": {
+    "windows": { "version": "10" }
+  },
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Video",
+      "choices": [
+        { "label": "On", "set": { "fullscreen": "true" } },
+        { "label": "Off", "set": { "fullscreen": "false" } }
+      ],
+      "defaults": { "fullscreen": "true" }
+    },
+    {
+      "id": "resolution", "label": "Resolution", "group": "Video",
+      "help": "What the game draws at. 1X is the console's 720p. 2X (1440p) and 3X (4K) need a faster graphics card.",
+      "choices": [
+        { "label": "1X (720p)", "set": { "resolution_scale": "1" } },
+        { "label": "2X (1440p)", "set": { "resolution_scale": "2" } },
+        { "label": "3X (4K)", "set": { "resolution_scale": "3" } }
+      ],
+      "defaults": { "resolution_scale": "1" }
+    },
+    {
+      "id": "antialiasing", "label": "Anti-aliasing", "group": "Video",
+      "help": "4X is the game's own. 2X takes about a sixth off the graphics load at 3X, with slightly rougher edges.",
+      "choices": [
+        { "label": "4X", "set": { "msaa_max_samples": "4" } },
+        { "label": "2X", "set": { "msaa_max_samples": "2" } }
+      ],
+      "defaults": { "msaa_max_samples": "4" }
+    },
+    {
+      "id": "upscaling", "label": "Upscaling", "group": "Video",
+      "help": "How the picture is fitted to your screen. FSR scales it up and sharpens it; CAS only sharpens, for 3X on a 4K screen. Applies the next time the game starts.",
+      "choices": [
+        { "label": "Bilinear", "set": { "present_effect": "\"bilinear\"" } },
+        { "label": "FSR", "set": { "present_effect": "\"fsr\"" } },
+        { "label": "CAS", "set": { "present_effect": "\"cas\"" } }
+      ],
+      "defaults": { "present_effect": "\"bilinear\"" }
+    },
+    {
+      "id": "filtering", "label": "Texture filtering", "group": "Video",
+      "help": "Keeps the ice markings and the boards sharp at shallow angles.",
+      "choices": [
+        { "label": "Off", "set": { "anisotropic_override": "0" } },
+        { "label": "4X", "set": { "anisotropic_override": "3" } },
+        { "label": "8X", "set": { "anisotropic_override": "4" } },
+        { "label": "16X", "set": { "anisotropic_override": "5" } }
+      ],
+      "defaults": { "anisotropic_override": "3" }
+    },
+    {
+      "id": "vsync", "label": "VSync", "group": "Video",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ],
+      "defaults": { "vsync": "true" }
+    },
+    {
+      "id": "letterbox", "label": "Letterbox", "group": "Video",
+      "help": "Keeps the game's 16:9 picture with bars on wider or taller screens.",
+      "choices": [
+        { "label": "On", "set": { "present_letterbox": "true" } },
+        { "label": "Off", "set": { "present_letterbox": "false" } }
+      ],
+      "defaults": { "present_letterbox": "true" }
+    },
+    {
+      "id": "rosters", "label": "Rosters", "group": "Game",
+      "help": "Today's NHL stars, or the game's own 2008-09 players. Applies the next time the game starts.",
+      "choices": [
+        { "label": "2026-27", "set": { "roster_edition": "\"current\"" } },
+        { "label": "Original 2008-09", "set": { "roster_edition": "\"original\"" } }
+      ],
+      "defaults": { "roster_edition": "\"current\"" }
+    },
+    {
+      "id": "prompts", "label": "Button prompts", "group": "Game",
+      "help": "Automatic shows PlayStation buttons when a PlayStation controller is connected as the game starts.",
+      "choices": [
+        { "label": "Automatic", "set": { "button_prompts": "\"auto\"" } },
+        { "label": "Xbox", "set": { "button_prompts": "\"xbox\"" } },
+        { "label": "PlayStation", "set": { "button_prompts": "\"playstation\"" } }
+      ],
+      "defaults": { "button_prompts": "\"auto\"" }
+    },
+    {
+      "id": "intro", "label": "Intro movie", "group": "Game",
+      "help": "The EA Sports movie at start-up.",
+      "choices": [
+        { "label": "Show", "set": { "skip_intro": "false" } },
+        { "label": "Skip", "set": { "skip_intro": "true" } }
+      ],
+      "defaults": { "skip_intro": "false" }
+    }
+  ],
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your saves, achievements and shader cache.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "help": "Include these when you report a problem.", "open": "logs" },
+    { "id": "cache", "label": "Shader cache", "help": "Shaders the game has built. Clearing it only helps if graphics look wrong after an update.", "clear": "saves/cache" }
+  ]
+}
