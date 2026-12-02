@@ -34,8 +34,9 @@ button_prompts = "auto"
 roster_edition = "current"
 
 # --- Online play (ported from 3on3ArcadeRecomp) ---
-# Emulate a signed-in Xbox LIVE profile and the XNet stack. Off in releases until this
-# port has its own online play; while off, the game contacts no server.
+# Emulate a signed-in Xbox LIVE profile and the XNet stack. While off, the game contacts
+# no server. To play online, set online = true and online_server to the address of the
+# server you play on (README.txt, "Online play": one player runs server\ over Tailscale).
 online = false
 # Shown to other players (up to 15 chars); empty = use the profile name. Each
 # instance needs its own, so override per instance with --online_gamertag=NAME.

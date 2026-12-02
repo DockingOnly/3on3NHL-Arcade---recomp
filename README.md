@@ -2,8 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.0](https://img.shields.io/badge/version-1.0-brightgreen)
-![Online: next update](https://img.shields.io/badge/online-next%20update-lightgrey)
+![Version 1.1](https://img.shields.io/badge/version-1.1-brightgreen)
+![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
 The 2009 Xbox Live Arcade hockey game **3 on 3 NHL Arcade**, running natively on PC with
@@ -23,8 +23,11 @@ so no emulator runs while you play.
 
 ![A match at 2x internal resolution](docs/images/gameplay.jpg)
 
-**Version 1.0** is the first full release: the whole offline game, from the menus and intro
-movies to full matches, plays on PC. **Online play is coming in the next update.**
+**Version 1.1** brings back **online play**: one player runs the included server on their
+PC and friends join over [Tailscale](https://tailscale.com), with no port forwarding. A ranked
+1 vs 1 between two PCs has been played all the way through this way. See
+[Online play](#online-play-11) for the steps. The whole offline game, from the menus and intro
+movies to full matches, has played on PC since 1.0.
 
 ---
 
@@ -38,6 +41,7 @@ movies to full matches, plays on PC. **Online play is coming in the next update.
 | 🗓️ **2026-27 rosters** | 43 of today's NHL stars, with a switch back to the original 2008-09 players |
 | 🖼️ **Portraits you can replace** | A neutral silhouette by default; drop in your own picture of any player |
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
+| 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
 | 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
 | 🚀 **Launcher** | Builds the game from your own copy in a few clicks, and rebuilds it when a new version comes out |
 
@@ -143,8 +147,8 @@ Every player in the lineup screens and the player switch list has a portrait:
   kept between sessions.
 - Open the list from the **Achievements** item in the main menu or pause menu, or press
   **F7** anywhere.
-- The two online achievements, *Let's Play* and *Team Player*, become earnable with online
-  play in the next update.
+- The two online achievements, *Let's Play* and *Team Player*, aren't confirmed earnable
+  online yet.
 
 ### Menus and options
 
@@ -155,18 +159,89 @@ Every player in the lineup screens and the player switch list has a portrait:
 
 ---
 
-## Coming in the next update: online play
+## Online play (1.1)
 
-The game's online mode used Xbox Live and EA's servers, both of which are gone. The next
-update brings **Online Multiplayer** back through a community server:
+The game's online mode used Xbox Live and EA's servers, both of which are gone. 1.1 replaces
+them with a small community server that ships with the release (the `server` folder). One
+player, the host, runs it on their PC; everyone connects to it over
+[Tailscale](https://tailscale.com), a free private network, so nobody forwards ports and the
+server is never open to the internet.
 
-- Online matches against other players, with no port forwarding needed.
-- The two online achievements, *Let's Play* and *Team Player*, become earnable.
+| Mode | Status |
+|---|---|
+| **Quick Ranked Versus Play** (1 vs 1) | ✅ Works: two PCs linked up, readied up and played a full match on a Tailscale-hosted server |
+| **Online Team Play** (unranked, 3–8 players) and **Create Session / Custom Match** | 🧪 Experimental: Select Sides and Starting Lineups now show, but the other player can still drop out at Starting Lineups |
 
-The groundwork (a signed-in profile, the network emulation, a relay and a team lobby) is
-already in the code and turned off in 1.0, so 1.0 contacts no server. After that, the plans
-include the current teams (Winnipeg, Utah, Seattle and Vegas), more portraits, secret players,
-DLSS and mods. [ROADMAP.md](ROADMAP.md) has the full list.
+### Get playing over Tailscale
+
+Everyone needs 1.1 built from the launcher and their own copy of the game. The host also
+needs [Python](https://www.python.org/downloads/) 3.9 or newer (tick **Add python.exe to
+PATH** in its installer).
+
+**The host, once:**
+
+1. **Install Tailscale** from [tailscale.com/download](https://tailscale.com/download) and
+   sign in.
+2. **Allow the server's ports** from Tailscale addresses (`100.64.0.0/10`) only. In the
+   release folder, open PowerShell **as administrator** and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File server\deploy\windows\open-firewall.ps1
+   ```
+
+3. **Share your PC with each player.** In the
+   [Tailscale admin console](https://login.tailscale.com/admin/machines), open your PC's
+   **⋯** menu › **Share…** and send each player the link. Share only with people you trust:
+   they can reach anything else Windows Firewall lets in from Tailscale.
+
+**Each player, once:**
+
+4. **Install Tailscale**, sign in with your own account, and open the share link the host
+   sent you. The host's PC then shows up in your Tailscale with a `100.x.y.z` address.
+
+**Every time you play:**
+
+5. **The host starts the server.** In the release folder, in a normal PowerShell window:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File server\deploy\windows\start-server.ps1
+   ```
+
+   It prints the `100.x.y.z` address to use and listens on Tailscale only. Leave the window
+   open while you play; **Ctrl+C** stops it.
+6. **Everyone, the host too, points the game at it.** In the launcher click **Settings file**
+   (or open `nhl3on3.toml` next to `nhl3on3.exe`) and set:
+
+   ```toml
+   online = true
+   online_server = "100.x.y.z"   # the address the host's server printed
+   online_tunnel = true
+   online_gamertag = "YourName"  # up to 15 characters, different for each player
+   ```
+
+   Save the file and start the game.
+7. **Find each other.** In the main menu choose **Online Multiplayer**, then
+   **Quick Ranked Versus Play** on both PCs. The game pairs you, you both ready up, and the
+   match starts.
+
+**If it doesn't connect:**
+
+- Check Tailscale shows as connected on both PCs and the player can see the host's PC in it.
+- From the player's PC, run the server's self-test while nobody is playing (it needs Python
+  and the release's `server` folder). It should end with `PASS`:
+
+  ```powershell
+  python server\selftest.py 100.x.y.z
+  ```
+
+- `logs\` next to `nhl3on3.exe` has each game's log, and the server window shows every
+  sign-in and match. Include both when you report a problem.
+
+[server/README.md](server/README.md) also covers hosting the server around the clock on a free
+Oracle Cloud instance, with Docker, or with port forwarding.
+
+After online play, the plans include the current teams (Winnipeg, Utah, Seattle and Vegas),
+more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the full list.
 
 ---
 
@@ -174,7 +249,7 @@ DLSS and mods. [ROADMAP.md](ROADMAP.md) has the full list.
 
 ### Download
 
-Get **1.0** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.1** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
@@ -237,8 +312,10 @@ video settings, PlayStation prompts and 2026-27 rosters.
 
 ## Known issues
 
-- **Online play is off in 1.0.** The Online Multiplayer menu doesn't connect yet; online play
-  arrives in the next update.
+- **Online play is off until you turn it on.** It needs `online = true` and a server address
+  in `nhl3on3.toml`; see [Online play](#online-play-11).
+- **Online Team Play and created sessions are experimental.** The other player can drop out
+  at Starting Lineups. Quick Ranked Versus Play (1 vs 1) is the mode that works.
 - **SmartScreen warning.** The executables aren't code-signed. Click **More info**, then
   **Run anyway**.
 - **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and

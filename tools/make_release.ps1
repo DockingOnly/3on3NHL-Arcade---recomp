@@ -12,6 +12,7 @@
       buildkit\sdk\             the installed, patched ReXGlue SDK, Release files only
       roster\                   the 2026-27 roster (roster.json, version.txt, shipped headshots\)
                                 and an empty headshots-user\ for the player's own portraits
+      server\                   the online play server and its Tailscale / Oracle setups
       README.txt, licenses\
 
 .PARAMETER SdkDir
@@ -38,7 +39,7 @@ if (-not (Test-Path (Join-Path $SdkDir 'lib\cmake\rexglue\rexglueConfig.cmake'))
 }
 # A release must match a commit: the kit copies the working tree, not HEAD.
 $dirty = git -C $repo status --porcelain --untracked-files=no -- CMakeLists.txt src thirdparty `
-    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist roster generated/rexglue.cmake
+    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist roster server generated/rexglue.cmake
 if ($dirty) { throw "Uncommitted changes in files the release ships; commit them first:`n$($dirty -join "`n")" }
 if (-not $Version) {
     $Version = ([xml](Get-Content (Join-Path $repo 'launcher\Nhl3on3Launcher.csproj'))).Project.PropertyGroup.Version | Select-Object -First 1
@@ -132,6 +133,15 @@ lineup screens and the switch list. Any landscape picture works; 934 x 506 pixel
 
 Portraits here only change your copy of the game. They are never packed or shared.
 '@
+
+# --- server: one player runs it for online play (server\deploy\windows over Tailscale) ---
+$serverFiles = @(git -C $repo ls-files server)
+if ($LASTEXITCODE -ne 0 -or -not ($serverFiles -contains 'server/nhl3on3_server.py')) { throw 'server/nhl3on3_server.py is not tracked.' }
+foreach ($f in $serverFiles) {
+    $dest = Join-Path $OutDir $f
+    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    Copy-Item (Join-Path $repo $f) $dest
+}
 
 # --- guard: nothing from the game, and no prebuilt game ------------------------------
 $forbidden = Get-ChildItem -Recurse -File $OutDir | Where-Object {

@@ -5,9 +5,10 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is version 1.0: the whole offline game, with 2026-27 rosters. Online play
-comes in the next update. If you find a bug, include the version shown in the
-launcher and the files in the logs folder when you report it.
+This is version 1.1: the whole offline game, with 2026-27 rosters, and online
+play through a server one of you runs over Tailscale (see "Online play" below).
+If you find a bug, include the version shown in the launcher and the files in the
+logs folder when you report it.
 
 Setup
 -----
@@ -57,8 +58,50 @@ roster\roster.json (for example mcdavid.png). Any landscape picture works;
 Achievements
 ------------
 Choose Achievements in the main menu, or press F7 in-game, to see them. Unlocks are saved in Documents\nhl3on3\achievements.
-The two online achievements (Let's Play, Team Player) can be earned once online
-play arrives in the next update.
+The two online achievements (Let's Play, Team Player) aren't confirmed earnable
+online yet.
+
+Online play
+-----------
+One player (the host) runs the server in the "server" folder on their PC, and
+everyone reaches it over Tailscale (https://tailscale.com), a free private
+network. Nobody forwards ports. Quick Ranked Versus Play (1 vs 1) works; Online
+Team Play and Create Session / Custom Match are experimental (the other player
+can drop out at Starting Lineups).
+
+The host, once:
+1. Install Tailscale (https://tailscale.com/download) and sign in. Install
+   Python 3.9 or newer (https://www.python.org/downloads/, tick "Add python.exe
+   to PATH").
+2. Open PowerShell as administrator in this folder and run:
+     powershell -ExecutionPolicy Bypass -File server\deploy\windows\open-firewall.ps1
+   It allows the server's ports from Tailscale addresses only.
+3. In the Tailscale admin console (https://login.tailscale.com/admin/machines),
+   open your PC's "..." menu > Share... and send the link to each player. Share
+   only with people you trust.
+
+Each player, once:
+4. Install Tailscale, sign in with your own account and open the host's share
+   link. The host's PC shows up with a 100.x.y.z address.
+
+Every time you play:
+5. The host runs, in a normal PowerShell window in this folder:
+     powershell -ExecutionPolicy Bypass -File server\deploy\windows\start-server.ps1
+   It prints the 100.x.y.z address to use. Keep the window open; Ctrl+C stops it.
+6. Everyone, the host too: click "Settings file" in the launcher (nhl3on3.toml)
+   and set
+     online = true
+     online_server = "100.x.y.z"      (the address the server printed)
+     online_tunnel = true
+     online_gamertag = "YourName"     (up to 15 characters, different for each)
+   then save and start the game.
+7. Main menu > Online Multiplayer > Quick Ranked Versus Play on both PCs.
+
+If it doesn't connect: check both PCs show Tailscale as connected, then run
+  python server\selftest.py 100.x.y.z
+from the player's PC while nobody is playing; it should end with PASS. Send the
+logs folder and what the server window showed when you report a problem.
+server\README.md has more, including hosting on a free Oracle Cloud server.
 
 Settings
 --------
