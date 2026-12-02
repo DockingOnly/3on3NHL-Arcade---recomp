@@ -111,8 +111,11 @@ Current rosters built into the game rather than installed as a mod.
 - ✅ Sets the game up from your XBLA package.
 - ⬜ Installing and choosing mods.
 - ⬜ An achievements page that works without starting the game.
-- ⬜ Update checks for new releases.
-- ⬜ A **Reset video settings** button. Other settings move into the game's own menu.
+- ✅ Update checks for new releases: the Play screen says when a newer version is out (not under
+  RecompLauncher, which updates the game itself).
+- ✅ A **Reset video settings** button. Other settings move into the game's own menu.
+- ✅ **Report a problem:** one zip with the latest logs, the newest crash report, the settings file
+  and the PC's Windows, CPU, memory and GPU. The game writes a crash report when it goes down.
 
 ## Platforms
 

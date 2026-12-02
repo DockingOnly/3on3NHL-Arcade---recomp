@@ -78,6 +78,14 @@
                     </Border>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource LinkButton}" FontSize="12" Click="ReportProblem_Click" Margin="0,0,14,0" VerticalAlignment="Center"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Puts the game's logs, crash reports and settings into one zip file to attach to a bug report">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xEBE8;" FontSize="12" Margin="0,1,6,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            <TextBlock Text="Report a problem" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </StackPanel>
+                    </Button>
                     <TextBlock x:Name="VersionText" Style="{StaticResource Muted}" FontSize="11" Foreground="{StaticResource DimBrush}"
                                VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <Button Style="{StaticResource ChromeButton}" Content="&#xE921;" Click="Minimize_Click"
@@ -319,7 +327,8 @@
                     <TextBlock x:Name="ReadyDetail" Style="{StaticResource Muted}" FontSize="13" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,4,0,0"/>
                 </StackPanel>
 
-                <Border Grid.Row="2" x:Name="UpdateNotice" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,14,0,0"
+                <StackPanel Grid.Row="2" HorizontalAlignment="Center">
+                <Border x:Name="UpdateNotice" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,14,0,0"
                         Padding="14,9" CornerRadius="10" Background="#1A4DB8FF" BorderBrush="#554DB8FF" BorderThickness="1">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE946;" Foreground="{StaticResource AccentBrush}" Margin="0,0,10,0"/>
@@ -327,6 +336,29 @@
                         <Button Style="{StaticResource LinkButton}" Content="Update now" Margin="12,0,0,0" VerticalAlignment="Center" Click="Rebuild_Click"/>
                     </StackPanel>
                 </Border>
+                <!-- A newer release on GitHub -->
+                <Border x:Name="ReleaseNotice" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,14,0,0"
+                        Padding="14,9" CornerRadius="10" Background="#1A3DDC97" BorderBrush="#553DDC97" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Foreground="{StaticResource SuccessBrush}" Margin="0,0,10,0"/>
+                        <TextBlock x:Name="ReleaseNoticeText" VerticalAlignment="Center" FontSize="13"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Get it" Margin="12,0,0,0" VerticalAlignment="Center" Click="ReleaseNotice_Click"/>
+                    </StackPanel>
+                </Border>
+                <!-- The game crashed since the launcher last looked -->
+                <Border x:Name="CrashNotice" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,14,0,0"
+                        Padding="14,9" CornerRadius="10" Background="#1AFF6B7A" BorderBrush="#55FF6B7A" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE783;" Foreground="{StaticResource ErrorBrush}" Margin="0,0,10,0"/>
+                        <TextBlock x:Name="CrashNoticeText" VerticalAlignment="Center" FontSize="13"/>
+                        <Button Style="{StaticResource LinkButton}" Content="Report it" Margin="12,0,0,0" VerticalAlignment="Center" Click="ReportProblem_Click"/>
+                        <Button Style="{StaticResource LinkButton}" Margin="12,0,0,0" VerticalAlignment="Center" Click="CrashNotice_Dismiss"
+                                ToolTip="Dismiss" AutomationProperties.Name="Dismiss">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="11" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                </StackPanel>
 
                 <StackPanel Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <Button x:Name="PlayButton" AutomationProperties.Name="Play" Style="{StaticResource PrimaryButton}" Width="280" Height="64" Click="Play_Click">
@@ -356,6 +388,13 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" FontSize="13" Margin="0,1,7,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                             <TextBlock Text="Settings file" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource LinkButton}" Click="ResetVideo_Click" Margin="10,0"
+                            ToolTip="Puts resolution, upscaling, anti-aliasing, fullscreen and the other video settings back to their defaults">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE7F4;" FontSize="13" Margin="0,1,7,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            <TextBlock Text="Reset video settings" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource LinkButton}" Click="Rebuild_Click" Margin="10,0">

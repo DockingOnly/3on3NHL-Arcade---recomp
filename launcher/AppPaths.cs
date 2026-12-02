@@ -108,6 +108,20 @@ static class GameConfig
         File.WriteAllText(tmp, string.Join(newline, lines) + newline);
         File.Move(tmp, path, overwrite: true);
     }
+
+    /// <summary>Removes every line that sets key, so the game uses its default. Every other
+    /// line stays byte for byte, line endings included.</summary>
+    public static void Remove(string key)
+    {
+        string path = AppPaths.GameSettings;
+        if (!File.Exists(path)) return;
+        // Split on '\n' alone: a removed line takes its own ending ("\r" too) with it.
+        var lines = File.ReadAllText(path).Split('\n').ToList();
+        if (lines.RemoveAll(line => IsKey(line, key)) == 0) return;
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, string.Join('\n', lines));
+        File.Move(tmp, path, overwrite: true);
+    }
 }
 
 /// <summary>buildkit/kit.json: identifies the sources and SDK the release ships.</summary>
@@ -134,6 +148,13 @@ public sealed class BuildInfo
 public sealed class LauncherSettings
 {
     public bool CloseOnPlay { get; set; } = true;
+    /// <summary>Ask GitHub for new releases (at most twice a day).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string? LatestTag { get; set; }
+    public string? LatestUrl { get; set; }
+    /// <summary>The newest crash dump the launcher has already pointed out.</summary>
+    public DateTime LastCrashSeen { get; set; }
     public static LauncherSettings Load() => Json.Load<LauncherSettings>(AppPaths.LauncherSettingsFile) ?? new();
     public void Save()
     {

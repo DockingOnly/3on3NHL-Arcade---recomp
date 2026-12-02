@@ -577,6 +577,89 @@ public partial class MainWindow : Window, IBuildReporter
             UpdateNotice.Visibility = Visibility.Visible;
         }
         else UpdateNotice.Visibility = Visibility.Collapsed;
+
+        // A crash the launcher hasn't pointed out yet: shown once.
+        var dump = ProblemReport.NewestCrashDump();
+        if (dump != null && dump.LastWriteTimeUtc > _settings.LastCrashSeen)
+        {
+            CrashNoticeText.Text = $"The game crashed on {dump.LastWriteTime:d MMMM} at {dump.LastWriteTime:t}.";
+            CrashNotice.Visibility = Visibility.Visible;
+            _settings.LastCrashSeen = dump.LastWriteTimeUtc;
+            _settings.Save();
+        }
+        else CrashNotice.Visibility = Visibility.Collapsed;
+
+        _ = CheckForReleaseAsync();
+    }
+
+    string? _releaseUrl;
+
+    async Task CheckForReleaseAsync()
+    {
+        var current = Project.CurrentVersion(_kit);
+        var latest = await Project.LatestReleaseAsync(_settings);
+        if (current == null || latest == null || latest.Version <= current) return;
+        _releaseUrl = latest.Url;
+        ReleaseNoticeText.Text = $"Version {latest.Version} is out (you have {current}).";
+        ReleaseNotice.Visibility = Visibility.Visible;
+    }
+
+    void ReleaseNotice_Click(object sender, RoutedEventArgs e)
+    {
+        if (_releaseUrl != null) OpenUrl(_releaseUrl);
+    }
+
+    void CrashNotice_Dismiss(object sender, RoutedEventArgs e) => CrashNotice.Visibility = Visibility.Collapsed;
+
+    async void ReportProblem_Click(object sender, RoutedEventArgs e)
+    {
+        CrashNotice.Visibility = Visibility.Collapsed;
+        string zip;
+        try { zip = await Task.Run(() => ProblemReport.Create(_kit)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await ShowDialogAsync("", "Couldn't save the report", ex.Message, "OK", null);
+            return;
+        }
+        Shell("explorer.exe", "/select," + zip);
+        await ShowDialogAsync("", "Problem report saved",
+            $"{IOPath.GetFileName(zip)} is in the reports folder, open in File Explorer now. It holds the game's latest logs, " +
+            "its newest crash report, your settings file and your PC's Windows version, processor, memory and graphics card.\n\n" +
+            "Logs can show folder paths with your Windows user name, and the settings file has your online gamertag. " +
+            "Attach the zip to a new issue on GitHub and say what you were doing when it went wrong.",
+            "Done", null, "Open a new issue on GitHub", Project.NewIssueUrl);
+    }
+
+    async void ResetVideo_Click(object sender, RoutedEventArgs e)
+    {
+        if (Process.GetProcessesByName("nhl3on3").Length > 0)
+        {
+            await ShowDialogAsync("", "Close the game first",
+                "The game is running and saves its video settings while it runs. Close it, then reset them.", "OK", null);
+            return;
+        }
+        bool go = await ShowDialogAsync("", "Reset video settings?",
+            "Resolution, upscaling, anti-aliasing, texture filtering, fullscreen, VSync and letterbox go back to their defaults " +
+            "the next time the game starts. Holding Shift while the game starts does the same.",
+            "Reset", "Cancel");
+        if (!go) return;
+        try
+        {
+            VideoSettings.Reset();
+            PlayError.Visibility = Visibility.Collapsed;
+            await ShowDialogAsync("", "Video settings reset", "The game starts with the default video settings next time.", "OK", null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            PlayError.Text = "Couldn't reset the video settings: " + ex.Message;
+            PlayError.Visibility = Visibility.Visible;
+        }
+    }
+
+    static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception) { }
     }
 
     void Play_Click(object sender, RoutedEventArgs e)

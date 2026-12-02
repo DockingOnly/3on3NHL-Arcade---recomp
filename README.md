@@ -273,8 +273,10 @@ your PC:
 4. Click **Play**.
 
 If a build stops, the launcher shows why; **Try again** picks up where it stopped, and the
-full log is `logs\build.log`. When a newer release comes out, its launcher offers to rebuild,
-and your current build stays in place until the new one is ready.
+full log is `logs\build.log`. The launcher says when a newer release is out; the new release's
+launcher offers to rebuild, and your current build stays in place until the new one is ready.
+**Reset video settings** puts resolution, upscaling, anti-aliasing and the other video settings
+back to their defaults, the same as holding Shift while the game starts.
 
 ### Build it yourself
 
@@ -338,7 +340,12 @@ flags override it). Rosters and your portraits are in the `roster` folder. Achie
 `achievements\`) and the shader cache are in `Documents\nhl3on3\`. Logs are in the `logs`
 folder next to the executable.
 
-**Reporting a problem:** include the version, your GPU and the `logs` folder.
+**Reporting a problem:** click **Report a problem** at the top of the launcher. It saves one zip
+with the latest logs, the newest crash report, your settings file and your PC's Windows version,
+processor, memory and graphics card. Attach it to a
+[new issue](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/issues/new). When the game
+crashes it says so and writes a crash report to the `logs` folder, and the launcher points it out
+the next time it opens.
 
 ---
 

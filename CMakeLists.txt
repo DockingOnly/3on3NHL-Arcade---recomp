@@ -36,6 +36,7 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_request_wait.cpp
     src/nhl3on3_gpu_wait.cpp
     src/nhl3on3_achievements.cpp
+    src/nhl3on3_crash.cpp
 )
 
 if(WIN32)
