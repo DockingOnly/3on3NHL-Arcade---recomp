@@ -46,8 +46,7 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   The game's **Achievements** menu item and **F7** open the overlay; an unlock shows a toast.
 - ✅ **Logging** (`src/nhl3on3_achievements.cpp`): what is earned at startup, and every award
   the game makes, so a tester's log shows where an unlock went missing.
-- ⬜ **Confirm an unlock earned in a real match.** The path from the game to the save is traced
-  and the save and toast are tested, but no achievement has been earned in play yet.
+- ✅ **Confirmed in real matches:** achievements, the online ones included, unlock in play.
 - ✅ **Overlays sized for the screen** (ReXGlue patch 0012), since 0.1.0-prealpha.7: the
   achievements list, pop-ups and other overlays grow with the window (2x at 4K) with sharp
   text, and `ui_scale` in `nhl3on3.toml` overrides it.
@@ -73,8 +72,8 @@ The plan is to report a signed-in profile to the game and point it at a communit
   published) nor join (stuck searching); the session now gets the profile's XUID.
 - 🟡 **Team play screens.** Select Sides and Starting Lineups are patched in and answered by
   the team lobby (1.1), but the other console can still drop out at Starting Lineups.
-- ⬜ **Earnable online achievements.** *Let's Play* (play an online game) and *Team Player*
-  (play a quick ranked match with 2 guests).
+- ✅ **Earnable online achievements.** *Let's Play* (play an online game) and *Team Player*
+  (play a quick ranked match with 2 guests), confirmed in online play.
 - ✅ **Ship it.** 1.1, with Tailscale steps in the README.
 
 ## 2026-27 edition
