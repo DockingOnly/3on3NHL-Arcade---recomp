@@ -1,0 +1,71 @@
+# Builds NHL 3on3 Launcher.exe on a GitHub-hosted runner and, once SignPath is set up, has it
+# signed through the SignPath Foundation (docs/SIGNING.md). tools/make_release.ps1 -LauncherExe
+# puts the signed exe in the release instead of building its own.
+#
+# Signing runs only when the repository variable SIGNPATH_ORGANIZATION_ID is set; every request
+# is approved by hand on signpath.io before the signed exe comes back.
+name: Launcher
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['launcher/**', '.github/workflows/launcher.yml']
+  pull_request:
+    paths: ['launcher/**', '.github/workflows/launcher.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # The same publish as tools/make_release.ps1, so the CI exe can stand in for it.
+      - name: Publish the launcher
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content launcher/Nhl3on3Launcher.csproj)).Project.PropertyGroup.Version | Select-Object -First 1
+          dotnet publish launcher -c Release -r win-x64 --self-contained `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none `
+            -p:Version=$version -o out/launcher --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
+          "Launcher $version"
+
+      - name: Upload the unsigned launcher
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: nhl3on3-launcher-unsigned
+          path: out/launcher/NHL 3on3 Launcher.exe
+          if-no-files-found: error
+
+      - name: Sign with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/signed
+
+      - name: Upload the signed launcher
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nhl3on3-launcher-signed
+          path: out/signed/NHL 3on3 Launcher.exe
+          if-no-files-found: error

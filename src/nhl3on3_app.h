@@ -17,6 +17,7 @@
 
 #include "kernel_stubs.h"
 #include "nhl3on3_achievements.h"
+#include "nhl3on3_crash.h"
 #include "nhl3on3_frame_rate.h"
 #include "nhl3on3_roster.h"
 #include "nhl3on3_settings.h"
@@ -67,10 +68,12 @@ class Nhl3on3App : public rex::ReXApp {
     }
   }
 
-  // The config is loaded and the window and renderer do not exist yet: the boot key's reset,
+  // The config is loaded and the window and renderer do not exist yet: crash reports
+  // (nhl3on3_crash.cpp), then the boot key's reset,
   // or the rollback of restart-only video settings that never reached the main menu
   // (nhl3on3_video_settings.cpp).
   void OnPostInitLogging() override {
+    nhl3on3::InstallCrashHandler();
     if (!config_repair_.message.empty()) {
       REXLOG_WARN("[settings] {}", config_repair_.message);
     }

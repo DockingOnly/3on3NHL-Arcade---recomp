@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.1](https://img.shields.io/badge/version-1.2.1-brightgreen)
+![Version 1.2.2](https://img.shields.io/badge/version-1.2.2-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -259,7 +259,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.1** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.2** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
@@ -273,8 +273,10 @@ your PC:
 4. Click **Play**.
 
 If a build stops, the launcher shows why; **Try again** picks up where it stopped, and the
-full log is `logs\build.log`. When a newer release comes out, its launcher offers to rebuild,
-and your current build stays in place until the new one is ready.
+full log is `logs\build.log`. The launcher says when a newer release is out; the new release's
+launcher offers to rebuild, and your current build stays in place until the new one is ready.
+**Reset video settings** puts resolution, upscaling, anti-aliasing and the other video settings
+back to their defaults, the same as holding Shift while the game starts.
 
 ### Build it yourself
 
@@ -326,8 +328,11 @@ video settings, PlayStation prompts and 2026-27 rosters.
   in `nhl3on3.toml`; see [Online play](#online-play-11).
 - **Online Team Play and created sessions are experimental.** The other player can drop out
   at Starting Lineups. Quick Ranked Versus Play (1 vs 1) is the mode that works.
-- **SmartScreen warning.** The executables aren't code-signed. Click **More info**, then
-  **Run anyway**.
+- **SmartScreen warning.** The launcher isn't code-signed yet (see
+  [Code signing policy](#code-signing-policy)). Either click **More info**, then **Run anyway**, or
+  before unzipping, right-click the downloaded zip, choose **Properties**, tick **Unblock** and
+  click **OK**: then nothing in the folder is flagged. The game itself is built on your PC, so it
+  never gets the warning.
 - **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and
   start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
@@ -338,7 +343,12 @@ flags override it). Rosters and your portraits are in the `roster` folder. Achie
 `achievements\`) and the shader cache are in `Documents\nhl3on3\`. Logs are in the `logs`
 folder next to the executable.
 
-**Reporting a problem:** include the version, your GPU and the `logs` folder.
+**Reporting a problem:** click **Report a problem** at the top of the launcher. It saves one zip
+with the latest logs, the newest crash report, your settings file and your PC's Windows version,
+processor, memory and graphics card. Attach it to a
+[new issue](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/issues/new). When the game
+crashes it says so and writes a crash report to the `logs` folder, and the launcher points it out
+the next time it opens.
 
 ---
 
@@ -362,6 +372,25 @@ This fork would not exist without:
   Xenia Canary (BSD 3-Clause).
 - All other third-party libraries (FFmpeg, SDL 3, Dear ImGui, spdlog, stb_image and more) are
   listed with their licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Code signing policy
+
+The launcher in each release is built from this repository by GitHub Actions
+([launcher.yml](.github/workflows/launcher.yml)). Signing it through the free SignPath Foundation
+program has been applied for; until then releases are unsigned. Once approved, every signature
+is approved by hand and the signed launcher shows SignPath Foundation as its publisher. The game
+executable is never signed or shipped: the launcher builds it on your PC from your own copy.
+
+- Committers and reviewers: [DockingOnly](https://github.com/DockingOnly)
+- Approvers: [DockingOnly](https://github.com/DockingOnly)
+
+**Privacy:** the launcher and the game send nothing anywhere unless you ask them to, with one
+exception. The launcher asks GitHub for the newest release at most twice a day, to tell you when
+an update is out; GitHub sees your IP address, as with any visit (see
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+Turn it off with `"CheckForUpdates": false` in `launcher.json`; it's also off when the game runs
+from RecompLauncher. Online play contacts the server you set in `nhl3on3.toml`, and only once
+you turn it on. **Report a problem** saves a zip on your PC and uploads nothing.
 
 ## License
 

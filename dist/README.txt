@@ -5,15 +5,21 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is version 1.1: the whole offline game, with 2026-27 rosters, and online
+This is version 1.2.2: the whole offline game, with 2026-27 rosters, and online
 play through a server one of you runs over Tailscale (see "Online play" below).
-If you find a bug, include the version shown in the launcher and the files in the
-logs folder when you report it.
+If you find a bug, click "Report a problem" at the top of the launcher: it saves
+one zip with the logs, the newest crash report and your PC's details. Attach it
+to a new issue at
+https://github.com/DockingOnly/3on3NHL-Arcade---recomp/issues/new
 
 Setup
 -----
 1. Unzip this folder somewhere you can write to (not Program Files), such as
    Documents or another drive.
+   Tip: before unzipping, right-click the downloaded zip, choose Properties,
+   tick "Unblock" and click OK. Then Windows SmartScreen doesn't warn about the
+   launcher. (Otherwise click "More info", then "Run anyway": the launcher isn't
+   code-signed yet.)
 2. Run "NHL 3on3 Launcher.exe".
 3. Drop your game onto the launcher window, or use "Browse for file" /
    "Choose folder". Any of these works:
@@ -123,8 +129,14 @@ Shift (or LB + RB on a controller) while the game starts.
 
 Known issues
 ------------
-- Online play (Online Multiplayer menu) is not available yet; it comes in the
-  next update. This version contacts no server.
+- Online play is off until you turn it on (online = true and a server address in
+  nhl3on3.toml, see "Online play" above). Online Team Play and Create Session are
+  experimental; Quick Ranked Versus Play (1 vs 1) is the mode that works.
+- The launcher isn't code-signed yet, so SmartScreen may warn about it. See the
+  Unblock tip in Setup step 1. The game itself is built on your PC and never
+  gets the warning.
+- The launcher checks GitHub for a newer release at most twice a day. To turn
+  that off, set "CheckForUpdates": false in launcher.json.
 
 Licenses are in the licenses folder.
 
