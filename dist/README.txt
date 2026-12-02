@@ -129,8 +129,14 @@ Shift (or LB + RB on a controller) while the game starts.
 
 Known issues
 ------------
-- Online play (Online Multiplayer menu) is not available yet; it comes in the
-  next update. This version contacts no server.
+- Online play is off until you turn it on (online = true and a server address in
+  nhl3on3.toml, see "Online play" above). Online Team Play and Create Session are
+  experimental; Quick Ranked Versus Play (1 vs 1) is the mode that works.
+- The launcher isn't code-signed yet, so SmartScreen may warn about it. See the
+  Unblock tip in Setup step 1. The game itself is built on your PC and never
+  gets the warning.
+- The launcher checks GitHub for a newer release at most twice a day. To turn
+  that off, set "CheckForUpdates": false in launcher.json.
 
 Licenses are in the licenses folder.
 
