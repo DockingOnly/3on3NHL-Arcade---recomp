@@ -1,5 +1,7 @@
 # 3 on 3 NHL Arcade Recomp
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
 ![Version 1.2](https://img.shields.io/badge/version-1.2-brightgreen)
