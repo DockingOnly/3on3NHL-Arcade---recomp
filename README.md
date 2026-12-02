@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.1](https://img.shields.io/badge/version-1.1-brightgreen)
+![Version 1.2](https://img.shields.io/badge/version-1.2-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -23,9 +23,10 @@ so no emulator runs while you play.
 
 ![A match at 2x internal resolution](docs/images/gameplay.jpg)
 
-**Version 1.1** brings back **online play**: one player runs the included server on their
-PC and friends join over [Tailscale](https://tailscale.com), with no port forwarding. A ranked
-1 vs 1 between two PCs has been played all the way through this way. See
+**Version 1.2** is lighter on your PC: **quality presets** (Low, Medium, High), an
+**anti-aliasing** option, and a game that no longer keeps a CPU core busy while it waits for
+the GPU. **Online play** has been back since 1.1: one player runs the included server on their
+PC and friends join over [Tailscale](https://tailscale.com), with no port forwarding. See
 [Online play](#online-play-11) for the steps. The whole offline game, from the menus and intro
 movies to full matches, has played on PC since 1.0.
 
@@ -181,7 +182,7 @@ server is never open to the internet.
 
 ### Get playing over Tailscale
 
-Everyone needs 1.1 built from the launcher and their own copy of the game. The host also
+Everyone needs 1.1 or newer built from the launcher and their own copy of the game. The host also
 needs [Python](https://www.python.org/downloads/) 3.9 or newer (tick **Add python.exe to
 PATH** in its installer).
 
@@ -256,7 +257,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.1** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:

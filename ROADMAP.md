@@ -1,7 +1,7 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-v1.0.0 (Dec 1, 2026), the first full release. Anything marked 🟡 is in the code but not
+v1.2.0 (Dec 1, 2026). Anything marked 🟡 is in the code but not
 finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
@@ -14,7 +14,7 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   (ReXGlue patches 0004 and 0008–0010), since 0.1.0-prealpha.4.
 - 🟡 **Overall performance, aimed at lighter hardware.** Patch 0011 copies rendered images back
   to the game only when it reads them (about 15 MB less copying a frame), since
-  0.1.0-prealpha.7. Not released yet: the game's waits for the GPU sleep instead of spinning
+  0.1.0-prealpha.7. Since 1.2: the game's waits for the GPU sleep instead of spinning
   (`src/nhl3on3_gpu_wait.cpp`, about one CPU core freed), an Anti-Aliasing row (4X or 2X,
   patch 0015) and Low / Medium / High quality presets in Visual Settings. Shader compiling
   was measured: a first run drops 3 frames on team select and one 84 ms frame as the first
