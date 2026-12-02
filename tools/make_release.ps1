@@ -13,6 +13,7 @@
       roster\                   the 2026-27 roster (roster.json, version.txt, shipped headshots\)
                                 and an empty headshots-user\ for the player's own portraits
       server\                   the online play server and its Tailscale / Oracle setups
+      recomplauncher.json       setup, Play and settings for RecompLauncher (recomplauncher.com)
       README.txt, licenses\
 
 .PARAMETER SdkDir
@@ -39,7 +40,8 @@ if (-not (Test-Path (Join-Path $SdkDir 'lib\cmake\rexglue\rexglueConfig.cmake'))
 }
 # A release must match a commit: the kit copies the working tree, not HEAD.
 $dirty = git -C $repo status --porcelain --untracked-files=no -- CMakeLists.txt src thirdparty `
-    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist roster server generated/rexglue.cmake
+    nhl3on3.toml nhl3on3_functions.toml nhl3on3_manifest.toml launcher dist roster server generated/rexglue.cmake `
+    recomplauncher.json
 if ($dirty) { throw "Uncommitted changes in files the release ships; commit them first:`n$($dirty -join "`n")" }
 if (-not $Version) {
     $Version = ([xml](Get-Content (Join-Path $repo 'launcher\Nhl3on3Launcher.csproj'))).Project.PropertyGroup.Version | Select-Object -First 1
@@ -110,6 +112,8 @@ $commit = (git -C $repo rev-parse --short HEAD).Trim()
 
 # --- player files --------------------------------------------------------------------
 Copy-Item (Join-Path $repo 'dist\README.txt') $OutDir
+# RecompLauncher reads it from the top of the zip, next to the launcher.
+Copy-Item (Join-Path $repo 'recomplauncher.json') $OutDir
 Copy-Item -Recurse (Join-Path $repo 'dist\licenses') (Join-Path $OutDir 'licenses')
 Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $OutDir 'licenses\nhl3on3.txt')
 
