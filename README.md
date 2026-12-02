@@ -147,6 +147,8 @@ Every player in the lineup screens and the player switch list has a portrait:
   controller art that was left on the disc. Set `button_prompts = "xbox"` or `"playstation"`
   in `nhl3on3.toml` to choose yourself.
 - **Steam can stay open.** PlayStation controllers work while Steam is running.
+- **The mouse cursor stays out of the way.** It hides while you play and comes back when you
+  move the mouse.
 
 ### Achievements
 

@@ -14,6 +14,7 @@
 #include <rex/rex_app.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/ui_event.h>
+#include <rex/ui/window.h>
 
 #include "kernel_stubs.h"
 #include "nhl3on3_achievements.h"
@@ -108,6 +109,15 @@ class Nhl3on3App : public rex::ReXApp {
     // Window changes from the Visual settings rows (fullscreen) run on the UI thread.
     nhl3on3::SetUiThreadCaller(
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); });
+    // The mouse cursor stays out of the way while playing with a controller: hidden from the
+    // start, shown again when the mouse moves, hidden after 2 s without mouse movement.
+    // Mouse-and-keyboard capture (mnk_mode) hides it and restores this when released.
+    app_context().CallInUIThreadDeferred([this] {
+      if (rex::ui::Window* w = window()) {
+        w->SetCursorAutoHideDelayMs(2000);
+        w->SetCursorVisibility(rex::ui::Window::CursorVisibility::kAutoHidden);
+      }
+    });
   }
 
   // The runtime has read the title's achievements and the saved unlocks by now.
