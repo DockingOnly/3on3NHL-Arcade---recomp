@@ -7,3 +7,6 @@
 
 # Patches must keep LF line endings to apply cleanly
 *.patch text eol=lf
+
+# The dedicated server runs on Linux: keep its scripts and units LF
+server/** text eol=lf

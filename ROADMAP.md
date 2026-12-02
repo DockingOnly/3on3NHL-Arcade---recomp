@@ -59,6 +59,14 @@ The plan is to report a signed-in profile to the game and point it at a communit
   (`src/nhl3on3_lockstep_relay.cpp`) and a team lobby (`src/nhl3on3_team_lobby.cpp`), using
   `nhl3on3-turtle.fly.dev` by default, so no port forwarding is needed. Ported from
   startupandhold/3on3ArcadeRecomp (MIT), which reports a full 1v1 played end to end.
+- 🟡 **Our own dedicated server.** Upstream's server (`server/`, MIT) is in the repo with a
+  setup for a free Oracle Cloud ARM instance (`server/deploy/oracle/`) and for hosting on
+  your own PC over Tailscale (`server/deploy/windows/`). A ranked 1v1 between two PCs played
+  through on a Tailscale-hosted server. `online_server` still defaults to upstream's
+  `nhl3on3-turtle.fly.dev`.
+- ✅ **Matches start whoever hosts.** A console that asked for its XUID before the lobby
+  sent it kept a zero XUID in its match session, so it could neither host (no session was
+  published) nor join (stuck searching); the session now gets the profile's XUID.
 - ⬜ **Team play screens.** Upstream's Select Sides and Starting Lineups patches wait for the
   team lobby to answer their requests.
 - ⬜ **Earnable online achievements.** *Let's Play* (play an online game) and *Team Player*

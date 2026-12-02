@@ -1,0 +1,43 @@
+# systemd unit for the NHL 3 on 3 dedicated server. Installed by setup.sh.
+[Unit]
+Description=NHL 3 on 3 dedicated server (lobby, tunnel and lockstep relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/nhl3on3-server.env
+WorkingDirectory=/opt/nhl3on3-server
+ExecStart=/usr/bin/python3 -s /opt/nhl3on3-server/nhl3on3_server.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+# On SIGTERM the server stops taking new games and lets running team play
+# matches finish for up to 240 s (DRAIN_TIMEOUT), so allow a little longer.
+KillSignal=SIGTERM
+TimeoutStopSec=250
+
+# The server only needs the network: run it as a throwaway user with the rest
+# of the system read-only.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
