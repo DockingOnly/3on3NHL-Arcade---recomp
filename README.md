@@ -146,6 +146,7 @@ Every player in the lineup screens and the player switch list has a portrait:
   Create, and the controls diagram, loading screen and How to Play use the PlayStation
   controller art that was left on the disc. Set `button_prompts = "xbox"` or `"playstation"`
   in `nhl3on3.toml` to choose yourself.
+- **Steam can stay open.** PlayStation controllers work while Steam is running.
 
 ### Achievements
 
@@ -333,8 +334,6 @@ video settings, PlayStation prompts and 2026-27 rosters.
   before unzipping, right-click the downloaded zip, choose **Properties**, tick **Unblock** and
   click **OK**: then nothing in the folder is flagged. The game itself is built on your PC, so it
   never gets the warning.
-- **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and
-  start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
   itself, inside `58410975\000D0000\`.
 

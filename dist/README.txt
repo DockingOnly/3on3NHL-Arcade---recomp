@@ -45,8 +45,7 @@ example after you update to a new release.
 
 Controls
 --------
-Xbox and PlayStation controllers work. If a PlayStation controller is not detected,
-close Steam (Steam Input can take over the controller) and start the game again.
+Xbox and PlayStation controllers work, also while Steam is running.
 
 Rosters and portraits
 ---------------------

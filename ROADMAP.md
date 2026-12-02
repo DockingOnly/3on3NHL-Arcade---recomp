@@ -17,8 +17,9 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   0.1.0-prealpha.7. Since 1.2: the game's waits for the GPU sleep instead of spinning
   (`src/nhl3on3_gpu_wait.cpp`, about one CPU core freed), an Anti-Aliasing row (4X or 2X,
   patch 0015) and Low / Medium / High quality presets in Visual Settings. Shader compiling
-  was measured: a first run drops 3 frames on team select and one 84 ms frame as the first
-  match starts, then the shader cache covers it (`hitch_log_ms` logs long frames).
+  was measured (1.2.2, `hitch_log_ms` logs long frames): shaders compile in the background,
+  so a first run with an empty shader cache only adds about 20 ms to the two long frames
+  every run has between the warm-up, Starting Lineups and the face-off.
 - ⬜ **Above 60 fps.** The game's logic runs at a fixed 60 steps a second, so this needs
   interpolated frames or rendering decoupled from the logic.
 - ✅ **Video options in the game's own menu** (Help & Options › Visual), since
