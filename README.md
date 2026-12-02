@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.2](https://img.shields.io/badge/version-1.2.2-brightgreen)
+![Version 1.2.3](https://img.shields.io/badge/version-1.2.3-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -25,9 +25,12 @@ so no emulator runs while you play.
 
 ![A match at 2x internal resolution](docs/images/gameplay.jpg)
 
-**Version 1.2** is lighter on your PC: **quality presets** (Low, Medium, High), an
-**anti-aliasing** option, and a game that no longer keeps a CPU core busy while it waits for
-the GPU. **Online play** has been back since 1.1: one player runs the included server on their
+**Version 1.2.3** makes problems easy to report and fix: the game writes a **crash report**
+when it goes down, **Report a problem** in the launcher packs everything a bug report needs
+into one zip, the launcher tells you when an **update** is out, and the mouse cursor hides
+while you play. 1.2 made the game lighter on your PC with **quality presets** (Low, Medium,
+High), an **anti-aliasing** option and a game that no longer keeps a CPU core busy while it
+waits for the GPU. **Online play** has been back since 1.1: one player runs the included server on their
 PC and friends join over [Tailscale](https://tailscale.com), with no port forwarding. See
 [Online play](#online-play-11) for the steps. The whole offline game, from the menus and intro
 movies to full matches, has played on PC since 1.0.
@@ -46,7 +49,8 @@ movies to full matches, has played on PC since 1.0.
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
 | 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
 | 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
-| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, and rebuilds it when a new version comes out |
+| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, tells you when a new version is out and rebuilds it |
+| 🩺 **Bug reports in one click** | Crash reports, and a **Report a problem** button that packs logs and PC details into one zip |
 
 <table>
   <tr>
@@ -146,6 +150,9 @@ Every player in the lineup screens and the player switch list has a portrait:
   Create, and the controls diagram, loading screen and How to Play use the PlayStation
   controller art that was left on the disc. Set `button_prompts = "xbox"` or `"playstation"`
   in `nhl3on3.toml` to choose yourself.
+- **Steam can stay open.** PlayStation controllers work while Steam is running.
+- **The mouse cursor stays out of the way.** It hides while you play and comes back when you
+  move the mouse.
 
 ### Achievements
 
@@ -258,7 +265,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.2** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.3** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
@@ -307,7 +314,7 @@ and press **F3** to check the frame rate before going higher.
 
 This repository is a **fork** of [Wndwsqrrl/3on3NHL-recomp](https://github.com/Wndwsqrrl/3on3NHL-recomp),
 which did the port itself. This fork adds the higher resolutions, performance work, in-game
-video settings, PlayStation prompts and 2026-27 rosters.
+video settings, PlayStation prompts, 2026-27 rosters, online play and crash reporting.
 
 | Area | Upstream | This fork |
 |---|---|---|
@@ -318,6 +325,8 @@ video settings, PlayStation prompts and 2026-27 rosters.
 | Portraits | Original 2009 portraits | Silhouette fallback and your own portraits |
 | Controller prompts | Xbox only | Xbox or PlayStation, picked automatically |
 | Overlays | Sized by Windows display scaling | Sized for the window, sharp at 4K |
+| Online play | Not available | Ranked 1 vs 1 through your own server over Tailscale |
+| Bug reports | Logs | Crash reports, and one zip from **Report a problem** |
 
 ---
 
@@ -332,8 +341,6 @@ video settings, PlayStation prompts and 2026-27 rosters.
   before unzipping, right-click the downloaded zip, choose **Properties**, tick **Unblock** and
   click **OK**: then nothing in the folder is flagged. The game itself is built on your PC, so it
   never gets the warning.
-- **PlayStation controller not detected.** Steam Input may have taken it over. Quit Steam and
-  start the game again.
 - **The launcher can't find your package.** Click **Browse** and select the package file
   itself, inside `58410975\000D0000\`.
 

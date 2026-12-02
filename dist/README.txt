@@ -5,7 +5,7 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is version 1.2.2: the whole offline game, with 2026-27 rosters, and online
+This is version 1.2.3: the whole offline game, with 2026-27 rosters, and online
 play through a server one of you runs over Tailscale (see "Online play" below).
 If you find a bug, click "Report a problem" at the top of the launcher: it saves
 one zip with the logs, the newest crash report and your PC's details. Attach it
@@ -45,8 +45,7 @@ example after you update to a new release.
 
 Controls
 --------
-Xbox and PlayStation controllers work. If a PlayStation controller is not detected,
-close Steam (Steam Input can take over the controller) and start the game again.
+Xbox and PlayStation controllers work, also while Steam is running.
 
 Rosters and portraits
 ---------------------
