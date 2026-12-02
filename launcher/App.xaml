@@ -1,7 +1,6 @@
 <Application x:Class="Nhl3on3Launcher.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <!-- Palette: night-time arena, ice blue accent, goal-light red -->
         <Color x:Key="BgTopColor">#0E1A30</Color>

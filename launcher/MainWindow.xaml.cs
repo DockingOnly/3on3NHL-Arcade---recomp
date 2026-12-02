@@ -35,7 +35,7 @@ public partial class MainWindow : Window, IBuildReporter
     readonly DispatcherTimer _tick;
     const int MaxLogChars = 400_000;
 
-    static readonly (Stage Stage, string Title)[] StageTitles =
+    internal static readonly (Stage Stage, string Title)[] StageTitles =
     [
         (Stage.Unpack, "Unpack game files"),
         (Stage.Tools, "Check build tools"),

@@ -9,6 +9,13 @@ public partial class App : Application
     {
         DispatcherUnhandledException += OnUnhandled;
         base.OnStartup(e);
+        // RecompLauncher's setup step and Play run without a window (LauncherCli.cs).
+        if (LauncherCli.Handles(e.Args))
+        {
+            Shutdown(LauncherCli.Run(e.Args));
+            return;
+        }
+        new MainWindow().Show();
     }
 
     static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
