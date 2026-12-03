@@ -369,10 +369,6 @@
                     </Button>
                     <CheckBox x:Name="CloseOnPlay" Style="{StaticResource Switch}" Content="Close the launcher when the game starts"
                               HorizontalAlignment="Center" Margin="0,18,0,0" Checked="CloseOnPlay_Changed" Unchecked="CloseOnPlay_Changed"/>
-                    <CheckBox x:Name="OriginalRosters" Style="{StaticResource Switch}" Content="Switch to the original 2008-09 rosters"
-                              HorizontalAlignment="Center" Margin="0,10,0,0" Visibility="Collapsed"
-                              ToolTip="Off: the current rosters and portraits. On: the game's own players. Takes effect when the game starts."
-                              Checked="OriginalRosters_Changed" Unchecked="OriginalRosters_Changed"/>
                     <TextBlock x:Name="PlayError" Foreground="{StaticResource ErrorBrush}" HorizontalAlignment="Center" Margin="0,10,0,0"
                                TextWrapping="Wrap" Visibility="Collapsed"/>
                 </StackPanel>

@@ -558,11 +558,6 @@ public partial class MainWindow : Window, IBuildReporter
     {
         ShowPanel(ReadyPanel, 2);
         PlayError.Visibility = Visibility.Collapsed;
-        // The roster switch shows only when there is a roster to switch away from.
-        _loadingRosterSwitch = true;
-        OriginalRosters.Visibility = File.Exists(AppPaths.RosterJson) ? Visibility.Visible : Visibility.Collapsed;
-        OriginalRosters.IsChecked = string.Equals(GameConfig.Get("roster_edition"), "original", StringComparison.OrdinalIgnoreCase);
-        _loadingRosterSwitch = false;
         var banner = LoadImage(IOPath.Combine(AppPaths.GameDir, "banner.png"));
         Banner.Source = banner;
         BannerFallback.Visibility = banner == null ? Visibility.Visible : Visibility.Collapsed;
@@ -673,26 +668,6 @@ public partial class MainWindow : Window, IBuildReporter
         catch (Exception ex)
         {
             PlayError.Text = "The game didn't start: " + ex.Message;
-            PlayError.Visibility = Visibility.Visible;
-        }
-    }
-
-    bool _loadingRosterSwitch;
-
-    /// <summary>The only control that changes the rosters: the game reads roster_edition at
-    /// startup and applies roster/roster.json ("current") or puts its own rosters back
-    /// ("original").</summary>
-    void OriginalRosters_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loadingRosterSwitch || !IsLoaded) return;
-        try
-        {
-            GameConfig.Set("roster_edition", OriginalRosters.IsChecked == true ? "\"original\"" : "\"current\"");
-            PlayError.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            PlayError.Text = "Couldn't save the roster choice: " + ex.Message;
             PlayError.Visibility = Visibility.Visible;
         }
     }
