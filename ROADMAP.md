@@ -88,9 +88,11 @@ Current rosters built into the game rather than installed as a mod.
   and SEA players use stand-in team codes, real team in `nhl_team`). Players with no portrait
   get `roster/headshots/_silhouette.png`; original stars keeping their own slot (Crosby,
   Ovechkin) keep their 2009 portrait. The release zip ships `roster/` since 1.0.0.
-- ✅ **Classic 2008-09 rosters** (since 1.0.0): the launcher's "Switch to the original 2008-09 rosters"
-  switch sets `roster_edition = "original"` in `nhl3on3.toml`, and the game puts its own
-  rosters back at the next start. It's the only control that changes the roster.
+- ✅ **Classic 2008-09 rosters** (since 1.0.0): the Rosters row in the game's Help & Options >
+  Settings > Visual Settings (borrowed Dynasty Starting Rosters row, `src/nhl3on3_video_settings.cpp`)
+  sets `roster_edition` in `nhl3on3.toml`, and the game applies it at the next start. It moved
+  there from the launcher, which RecompLauncher's `--play` never shows. It's the only control
+  that changes the roster.
 - ✅ **Your own portraits** (since 1.0.0): a PNG in `roster/headshots-user/` named like a shipped headshot
   wins over it, in your copy only (never packed, not part of the online roster id).
 - ⬜ **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, plus Seattle and Vegas.

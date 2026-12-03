@@ -998,6 +998,7 @@ VISUAL_EXTRA_ROWS = (
     ("DYNASTY_PLAYOFFS_TIE_BREAK", 72, ("1X", "2X", "3X")),          # resolution_scale
     ("DYNASTY_TRADE_POPUPS", 74, ("BILINEAR", "FSR", "CAS")),        # present_effect
     ("DYNASTY_ALLSTARGAME", 68, ("4X", "2X")),                       # msaa_max_samples
+    ("DYNASTY_STARTING_ROSTERS", 66, ("2026-27", "2008-09")),        # roster_edition
 )
 # The settings adapter keys settings by its own id, which the game looks up
 # from the script's (src/nhl3on3_video_settings.cpp). Several Dynasty and
@@ -1008,11 +1009,13 @@ VISUAL_EXTRA_ROWS = (
 # The labels' strings take the place of these, which only the labels of rows
 # the arcade never shows use (Playoff and Elimination Series Length, All-Star
 # Game, Overtime Loss, Round Robin Play Type, Starting Rosters, Trade and Waiver
-# Popups).
+# Popups), or the titles of Tournament rows the arcade never lists (Elimination
+# Series Length and Tie Break).
 VISUAL_LABEL_STRINGS = {
     "1X": "BestOf3", "2X": "BestOf5", "3X": "BestOf7", "4X": "EastVsWest", "8X": "WorldVsNA",
     "16X": "1Point", "BILINEAR": "SingleKnockout", "FSR": "0Points", "CAS": "TXT_ALL_POOLS",
     "LOW": "TXT_POOL_ONLY", "MEDIUM": "Default", "HIGH": "TXT_STARS_ONLY", "CUSTOM": "Current",
+    "2026-27": "EliminationSeriesLength", "2008-09": "EliminationTieBreak",
 }
 # Body [start, end) of each borrowed row's labels and values functions, with
 # its original bytes. None: the function already fits (Off / On, or 0, 1, 2).
@@ -1038,6 +1041,10 @@ VISUAL_ROW_FUNCTIONS = {
     "DYNASTY_LENGTH": (
         (0x639C, 0x63BB, "b901af0faf10a301b64eb901af0faf12a301b54eb502b901af14a30203523e"),
         (0x6360, 0x637F, "b901af0faf10a301b64eb901af0faf12a301b54eb502b901af14a30202523e")),
+    # Values 0, 1 already; the labels were Default / Current (the strings the
+    # quality preset row now uses).
+    "DYNASTY_STARTING_ROSTERS": (
+        (0x5EB8, 0x5ED0, "a302965ab901a22c52a302975ab901a22c52b502a22d403e"), None),
 }
 # goToPreviousScreen (leaving the settings screen). LEAVE_START: its trace
 # and the first test of the context dispatch (Play Now), which runs on to

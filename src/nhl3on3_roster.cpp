@@ -37,7 +37,8 @@
 
 REXCVAR_DEFINE_STRING(roster_edition, "current", "NHL3on3/General",
                       "Rosters: current (roster/roster.json) or original (the game's 2008-09 "
-                      "rosters). The launcher's roster switch sets this; applied at startup");
+                      "rosters). Help & Options > Settings > Visual > Rosters sets this; applied "
+                      "at startup");
 
 namespace nhl3on3 {
 namespace {

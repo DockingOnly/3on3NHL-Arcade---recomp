@@ -24,11 +24,20 @@
 //   of these settings back to their defaults (nhl3on3_boot_key.cpp).
 // Leaving the settings screen with a restart setting changed shows "restart
 // the game to apply" (tools/ui_mod.py asks through kRestartQueryScriptId).
+//
+// The last row isn't video: ROSTERS picks roster_edition, which
+// nhl3on3_roster.cpp reads at startup (2026-27 or the game's own 2008-09
+// rosters). It's here because players who start the game straight from
+// RecompLauncher never see the launcher window. It applies on restart like the
+// rows above, but takes no part in the rollback or the boot-key reset: those
+// are for video settings that can stop the game from starting.
 
 #include "nhl3on3_video_settings.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -73,7 +82,7 @@ struct Row {
 
 std::mutex g_mutex;
 // Order and choices match VISUAL_EXTRA_ROWS in tools/ui_mod.py.
-std::array<Row, 8> g_rows{{
+std::array<Row, 9> g_rows{{
     {"DYNASTY_LENGTH", 76, "DYNASTY LENGTH", "QUALITY PRESET", "", Apply::kPreset, false,
      {"low", "medium", "high", "custom"}},
     {"DYNASTY_SALARYCAP", 69, "NHL SALARY CAP", "FULLSCREEN", "fullscreen", Apply::kUiThread,
@@ -91,7 +100,12 @@ std::array<Row, 8> g_rows{{
     // 1 sample would be lighter still, but breaks the ice's reflections in this game.
     {"DYNASTY_ALLSTARGAME", 68, "ALL-STAR GAME", "ANTI-ALIASING (RESTART)", "msaa_max_samples",
      Apply::kRestart, false, {"4", "2"}},
+    {"DYNASTY_STARTING_ROSTERS", 66, "STARTING ROSTERS", "ROSTERS (RESTART)", "roster_edition",
+     Apply::kRestart, true, {"current", "original"}},
 }};
+
+// The one row that isn't a video setting (see the top of the file).
+bool IsVideo(const Row& row) { return std::string_view(row.cvar) != "roster_edition"; }
 
 // The quality presets, in the preset row's order: the choice of each row they set.
 // Low is for integrated and older GPUs, High for the 4K-at-60 machines.
@@ -242,6 +256,12 @@ int32_t CurrentChoice(const Row& row) {
   if (std::string_view(row.cvar) == "msaa_max_samples" && value != "4") {
     value = "2";
   }
+  // As nhl3on3_roster.cpp reads it: anything but "original" is the current rosters.
+  if (!IsVideo(row)) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    value = value == "original" ? "original" : "current";
+  }
   for (size_t i = 0; i < row.choices.size(); ++i) {
     if (value == row.choices[i]) {
       return int32_t(i);
@@ -341,7 +361,7 @@ void UpdatePending() {
   }
   PendingFile file;
   for (const auto& row : g_rows) {
-    if (row.pending >= 0) {
+    if (row.pending >= 0 && IsVideo(row)) {
       const std::string running = rex::cvar::GetFlagByName(row.cvar);
       file.values.emplace_back(row.cvar,
                                row.quoted ? fmt::format("\"{}\"", running) : running);
@@ -464,7 +484,7 @@ void StartVideoSettings(const std::filesystem::path& config_path, bool reset) {
   g_pending_path = config_path.parent_path() / "video.pending";
   if (reset) {
     for (const auto& row : g_rows) {
-      if (row.apply != Apply::kPreset) {
+      if (row.apply != Apply::kPreset && IsVideo(row)) {
         RemoveConfigValue(row.cvar);
         rex::cvar::ResetToDefault(row.cvar);
       }

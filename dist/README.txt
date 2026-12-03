@@ -5,7 +5,7 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is version 1.2.3: the whole offline game, with 2026-27 rosters, and online
+This is version 1.2.4: the whole offline game, with 2026-27 rosters, and online
 play through a server one of you runs over Tailscale (see "Online play" below).
 If you find a bug, click "Report a problem" at the top of the launcher: it saves
 one zip with the logs, the newest crash report and your PC's details. Attach it
@@ -51,9 +51,9 @@ Rosters and portraits
 ---------------------
 The game uses the 2026-27 rosters in the roster folder: 43 of today's NHL stars.
 The game writes them into your copy every time it starts; the original files are
-kept. To play with the original 2008-09 players, turn on "Switch to the original
-2008-09 rosters" in the launcher (or set roster_edition = "original" in
-nhl3on3.toml). The change applies the next time the game starts.
+kept. To play with the original 2008-09 players, set Help & Options > Settings >
+Visual Settings > Rosters to 2008-09 in the game (or set roster_edition =
+"original" in nhl3on3.toml). The change applies the next time the game starts.
 
 New players show a neutral silhouette. To use your own portrait for a player, put
 a PNG in roster\headshots-user\ named like that player's "headshot" in
