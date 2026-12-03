@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.3](https://img.shields.io/badge/version-1.2.3-brightgreen)
+![Version 1.2.4](https://img.shields.io/badge/version-1.2.4-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -32,8 +32,9 @@ so no emulator runs while you play.
 > **2026-27** or **2008-09**. The change takes effect the next time you start the game. If you
 > had already switched to the originals, that choice carries over.
 
-**Version 1.2.3** makes problems easy to report and fix: the game writes a **crash report**
-when it goes down, **Report a problem** in the launcher packs everything a bug report needs
+**Version 1.2.4** moves the **roster switch into the game** (Visual Settings), so it works however
+you start the game, RecompLauncher included. 1.2.2 and 1.2.3 made problems easy to report and fix:
+the game writes a **crash report** when it goes down, **Report a problem** in the launcher packs everything a bug report needs
 into one zip, the launcher tells you when an **update** is out, and the mouse cursor hides
 while you play. 1.2 made the game lighter on your PC with **quality presets** (Low, Medium,
 High), an **anti-aliasing** option and a game that no longer keeps a CPU core busy while it
@@ -273,7 +274,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.3** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.4** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
