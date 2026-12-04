@@ -1,7 +1,7 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-v1.2.6 (Dec 3, 2026). Anything marked 🟡 is in the code but not
+v1.2.7 (Dec 4, 2026). Anything marked 🟡 is in the code but not
 finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
@@ -118,8 +118,11 @@ Current rosters built into the game rather than installed as a mod.
   and folders. It validates against RecompLauncher's schema.
 - ⬜ Installing and choosing mods.
 - ⬜ An achievements page that works without starting the game.
-- ✅ Update checks for new releases: the Play screen says when a newer version is out (not under
-  RecompLauncher, which updates the game itself).
+- ✅ **Updates itself** (since 1.2.7): the Play screen says when a newer version is out, and
+  **Update now** (or **Check for updates** in the title bar) downloads the release from GitHub,
+  checks its checksum, installs it in place with a rollback if a file is in use, restarts and
+  offers the rebuild (`launcher/Updater.cs`). Off under RecompLauncher, which updates the game
+  itself.
 - ✅ A **Reset video settings** button. Other settings move into the game's own menu.
 - ✅ **Report a problem:** one zip with the latest logs, the newest crash report, the settings file
   and the PC's Windows, CPU, memory and GPU. The game writes a crash report when it goes down.
