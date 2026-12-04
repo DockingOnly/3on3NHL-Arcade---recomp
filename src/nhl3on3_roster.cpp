@@ -7,6 +7,7 @@
 // switch list.
 
 #include "nhl3on3_roster.h"
+#include "nhl3on3_settings.h"
 
 #include <algorithm>
 #include <array>
@@ -35,10 +36,15 @@
 #define STBI_NO_STDIO
 #include "../thirdparty/stb_image.h"
 
-REXCVAR_DEFINE_STRING(roster_edition, "current", "NHL3on3/General",
-                      "Rosters: current (roster/roster.json) or original (the game's 2008-09 "
-                      "rosters). Help & Options > Settings > Visual > Rosters sets this; applied "
-                      "at startup");
+REXCVAR_DEFINE_STRING(roster_edition, "original", "NHL3on3/General",
+                      "Rosters: original (the game's 2008-09 rosters, the default) or current "
+                      "(roster/roster.json). Help & Options > Settings > Visual > Rosters sets "
+                      "this; applied at startup");
+// Up to 1.2.4 the default was "current", and every nhl3on3.toml written then says so.
+// The first start of 1.2.5 or later moves such a file to "original" once and records
+// that here, so a later choice of 2026-27 in the menu stays.
+REXCVAR_DEFINE_BOOL(roster_original_default, false, "NHL3on3/General",
+                    "Set once the 2008-09 rosters became this config's default (1.2.5)");
 
 namespace nhl3on3 {
 namespace {
@@ -1399,6 +1405,15 @@ void ApplyRoster(const fs::path& game_dir) {
   g_online_id = "stock";
   std::error_code ec;
   if (game_dir.empty() || !fs::is_regular_file(game_dir / "data0.big", ec)) return;
+  if (!REXCVAR_GET(roster_original_default)) {
+    if (Lower(REXCVAR_GET(roster_edition)) == "current") {
+      rex::cvar::SetFlagByName("roster_edition", "original");
+      SaveConfigValue("roster_edition", "\"original\"");
+      REXLOG_INFO("[roster] the 2008-09 rosters are the default now; switched from current once");
+    }
+    rex::cvar::SetFlagByName("roster_original_default", "true");
+    SaveConfigValue("roster_original_default", "true");
+  }
   const std::string edition = Lower(REXCVAR_GET(roster_edition));
   if (edition == "original") {
     try {
@@ -1409,8 +1424,14 @@ void ApplyRoster(const fs::path& game_dir) {
     return;
   }
   if (edition != "current") {
-    REXLOG_WARN("[roster] roster_edition = \"{}\" is not current or original; using current",
+    REXLOG_WARN("[roster] roster_edition = \"{}\" is not current or original; using original",
                 edition);
+    try {
+      RestoreOriginal(game_dir);
+    } catch (const std::exception& error) {
+      REXLOG_ERROR("[roster] original rosters not restored: {}", error.what());
+    }
+    return;
   }
   const fs::path roster = FindRosterJson();
   if (roster.empty()) return;

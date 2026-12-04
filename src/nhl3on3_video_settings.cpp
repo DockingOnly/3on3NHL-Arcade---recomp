@@ -260,7 +260,7 @@ int32_t CurrentChoice(const Row& row) {
   if (!IsVideo(row)) {
     std::transform(value.begin(), value.end(), value.begin(),
                    [](unsigned char c) { return char(std::tolower(c)); });
-    value = value == "original" ? "original" : "current";
+    value = value == "current" ? "current" : "original";
   }
   for (size_t i = 0; i < row.choices.size(); ++i) {
     if (value == row.choices[i]) {
