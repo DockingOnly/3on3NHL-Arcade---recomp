@@ -5,7 +5,7 @@ This is a native PC port of 3 on 3 NHL Arcade (Xbox 360, XBLA). It contains no g
 code or data: you need your own copy of the game's Xbox Live Arcade package. The
 launcher builds the PC version from your copy, on your PC. Nothing is uploaded.
 
-This is version 1.2.4: the whole offline game, with the original 2008-09 rosters
+This is version 1.2.5: the whole offline game, with the original 2008-09 rosters
 or today's 2026-27 ones, and online play through a server one of you runs over
 Tailscale (see "Online play" below).
 If you find a bug, click "Report a problem" at the top of the launcher: it saves
