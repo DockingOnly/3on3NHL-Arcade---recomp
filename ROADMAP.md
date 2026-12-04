@@ -113,6 +113,9 @@ Current rosters built into the game rather than installed as a mod.
 ## Launcher
 
 - ✅ Sets the game up from your XBLA package.
+- ✅ **Listed on RecompLauncher** as `3on3nhl-arcade-recomp` (since 1.2.4): `recomplauncher.json`
+  drives its Easy Setup (`--prepare`), start (`--play`), settings page, crash message (exit code 3)
+  and folders. It validates against RecompLauncher's schema.
 - ⬜ Installing and choosing mods.
 - ⬜ An achievements page that works without starting the game.
 - ✅ Update checks for new releases: the Play screen says when a newer version is out (not under
