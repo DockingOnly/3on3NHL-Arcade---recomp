@@ -48,11 +48,12 @@
     "logs": [{ "path": "{install}/logs" }]
   },
   "exit_codes": {
+    "3": "The game crashed and wrote a crash report to its logs folder. Open Logs and attach the newest crash report to an issue on GitHub.",
     "4101": "The game hasn't been built yet. Press Set Up Again on the game's page."
   },
   "looks": { "graphics": "d3d12" },
   "system": {
-    "windows": { "version": "10" }
+    "windows": { "version": "10", "graphics": { "d3d12": "12" } }
   },
   "settings": [
     {

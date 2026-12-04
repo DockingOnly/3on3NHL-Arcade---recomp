@@ -1,6 +1,6 @@
 # 3 on 3 NHL Arcade Recomp
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://recomplauncher.com/game/3on3nhl-arcade-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
@@ -300,6 +300,14 @@ launcher offers to rebuild, and your current build stays in place until the new 
 **Reset video settings** puts resolution, upscaling, anti-aliasing and the other video settings
 back to their defaults, the same as holding Shift while the game starts.
 
+**Or install it with [RecompLauncher](https://recomplauncher.com/game/3on3nhl-arcade-recomp).**
+Search for *NHL3on3 Recomp* (the one by DockingOnly), pick your copy of the game when it asks,
+and its Easy Setup runs the same build without opening this launcher. RecompLauncher installs
+updates itself and starts the game directly. Its settings page has the video options, rosters,
+button prompts and the intro movie, and the same options are in the game's own Help & Options.
+Under RecompLauncher your achievements, saves and shader cache are kept in the game's data
+folder there (its **Saves** button opens it) instead of `Documents\nhl3on3\`.
+
 ### Build it yourself
 
 [BUILDING.md](BUILDING.md) covers the Windows build. In short, you need:
@@ -362,8 +370,8 @@ video settings, PlayStation prompts, 2026-27 rosters, online play and crash repo
 
 **Where files are kept:** settings are in `nhl3on3.toml` next to the executable (command-line
 flags override it). Rosters and your portraits are in the `roster` folder. Achievements (in
-`achievements\`) and the shader cache are in `Documents\nhl3on3\`. Logs are in the `logs`
-folder next to the executable.
+`achievements\`) and the shader cache are in `Documents\nhl3on3\`, or in the game's data folder
+under RecompLauncher. Logs are in the `logs` folder next to the executable.
 
 **Reporting a problem:** click **Report a problem** at the top of the launcher. It saves one zip
 with the latest logs, the newest crash report, your settings file and your PC's Windows version,
