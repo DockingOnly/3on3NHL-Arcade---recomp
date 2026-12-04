@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.6](https://img.shields.io/badge/version-1.2.6-brightgreen)
+![Version 1.2.7](https://img.shields.io/badge/version-1.2.7-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -33,7 +33,9 @@ so no emulator runs while you play.
 > if you want it, and it stays. With RecompLauncher, the same choice is under the game's
 > settings there.
 
-**Version 1.2.6** is listed on RecompLauncher and starts with the game's **original 2008-09 rosters**, with **2026-27** one switch
+**Version 1.2.7** lets the launcher **update itself**: **Update now** downloads the new release from
+GitHub and installs it in place, keeping your game, settings and portraits. It's listed on RecompLauncher
+and starts with the game's **original 2008-09 rosters**, with **2026-27** one switch
 away in the game's Visual Settings, which works however you start the game, RecompLauncher
 included. 1.2.2 and 1.2.3 made problems easy to report and fix:
 the game writes a **crash report** when it goes down, **Report a problem** in the launcher packs everything a bug report needs
@@ -59,7 +61,7 @@ movies to full matches, has played on PC since 1.0.
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
 | 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
 | 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
-| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, tells you when a new version is out and rebuilds it |
+| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, updates itself from GitHub and rebuilds the game |
 | 🩺 **Bug reports in one click** | Crash reports, and a **Report a problem** button that packs logs and PC details into one zip |
 
 <table>
@@ -281,7 +283,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.6** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.7** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:
@@ -295,8 +297,11 @@ your PC:
 4. Click **Play**.
 
 If a build stops, the launcher shows why; **Try again** picks up where it stopped, and the
-full log is `logs\build.log`. The launcher says when a newer release is out; the new release's
-launcher offers to rebuild, and your current build stays in place until the new one is ready.
+full log is `logs\build.log`. The launcher says when a newer release is out, and **Update now**
+(or **Check for updates** at the top) downloads it from GitHub, checks it against the checksum
+GitHub lists and installs it in place; your game files, settings, achievements and portraits stay.
+The new launcher then offers to rebuild, and your current build stays in place until the new one
+is ready. Under RecompLauncher, RecompLauncher brings the updates instead.
 **Reset video settings** puts resolution, upscaling, anti-aliasing and the other video settings
 back to their defaults, the same as holding Shift while the game starts.
 
@@ -416,7 +421,7 @@ executable is never signed or shipped: the launcher builds it on your PC from yo
 
 **Privacy:** the launcher and the game send nothing anywhere unless you ask them to, with one
 exception. The launcher asks GitHub for the newest release at most twice a day, to tell you when
-an update is out; GitHub sees your IP address, as with any visit (see
+an update is out, and downloads it from GitHub only when you click **Update now**; GitHub sees your IP address, as with any visit (see
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
 Turn it off with `"CheckForUpdates": false` in `launcher.json`; it's also off when the game runs
 from RecompLauncher. Online play contacts the server you set in `nhl3on3.toml`, and only once

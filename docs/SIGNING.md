@@ -13,8 +13,8 @@ The SignPath Foundation signs open-source projects for free. Their rules are at
 - **Every signature is approved by hand** on signpath.io, by an Approver (below).
 - **A code signing policy on the project page:** the README's "Code signing policy" section.
 - **Privacy:** anything that contacts a server the player didn't choose has to be described and
-  possible to turn off. The launcher's update check is the only one (README, "Code signing
-  policy").
+  possible to turn off. The launcher's update check is the only one; the update download
+  itself runs only when the player clicks Update now (README, "Code signing policy").
 - **MFA** on GitHub and SignPath for everyone on the team.
 
 ## 1. Apply
