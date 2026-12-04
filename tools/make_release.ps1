@@ -155,7 +155,9 @@ Name a PNG like the player's "headshot" in ..\roster.json (for example mcdavid.p
 Connor McDavid). The next time the game starts, it replaces that player's portrait in the
 lineup screens and the switch list. Any landscape picture works; 934 x 506 pixels looks best.
 
-Portraits here only change your copy of the game. They are never packed or shared.
+Portraits here only change your copy of the game. They are never packed or shared. They
+show with the 2026-27 rosters (Help & Options > Settings > Visual Settings > Rosters); the
+default 2008-09 rosters use the game's own portraits.
 '@
 
 # --- server: one player runs it for online play (server\deploy\windows over Tailscale) ---
