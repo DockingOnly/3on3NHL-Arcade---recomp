@@ -1,7 +1,7 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-v1.2.3 (Dec 2, 2026). Anything marked 🟡 is in the code but not
+v1.2.5 (Dec 3, 2026). Anything marked 🟡 is in the code but not
 finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
@@ -81,7 +81,8 @@ The plan is to report a signed-in profile to the game and point it at a communit
 
 Current rosters built into the game rather than installed as a mod.
 
-- ✅ **2026-27 rosters** (optional since 1.2.5; the default up to 1.2.4) for the 43 arcade-star slots, shipped as a `roster.json`.
+- ✅ **2026-27 rosters** (optional since 1.2.5; the default up to 1.2.4) for the 43 arcade-star
+  slots, shipped as a `roster.json`.
   The loader (`src/nhl3on3_roster.cpp`, `ApplyRoster`) runs at every startup right after the
   front-end patch, so a rebuilt `data0.big` (new patch, or a button-prompt switch) gets the
   roster back straight away. The 43-player `roster/roster.json` covers (all 32 teams; VGK
@@ -89,9 +90,9 @@ Current rosters built into the game rather than installed as a mod.
   get `roster/headshots/_silhouette.png`; original stars keeping their own slot (Crosby,
   Ovechkin) keep their 2009 portrait. The release zip ships `roster/` since 1.0.0.
 - ✅ **Classic 2008-09 rosters** (since 1.0.0; the default since 1.2.5, and the first start of
-  1.2.5 moves an older `current` config over once, recorded as `roster_original_default`): the Rosters row in the game's Help & Options >
-  Settings > Visual Settings (borrowed Dynasty Starting Rosters row, `src/nhl3on3_video_settings.cpp`)
-  sets `roster_edition` in `nhl3on3.toml`, and the game applies it at the next start. It moved
+  1.2.5 moves an older `current` config over once, recorded as `roster_original_default`):
+  the Rosters row in the game's Help & Options > Settings > Visual Settings (borrowed Dynasty
+  Starting Rosters row, `src/nhl3on3_video_settings.cpp`) sets `roster_edition` in `nhl3on3.toml`, and the game applies it at the next start. It moved
   there from the launcher, which RecompLauncher's `--play` never shows. It's the only control
   that changes the roster.
 - ✅ **Your own portraits** (since 1.0.0): a PNG in `roster/headshots-user/` named like a shipped headshot

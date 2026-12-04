@@ -55,7 +55,7 @@ movies to full matches, has played on PC since 1.0.
 | 🖥️ **Up to 4K at 60 fps** | 2x (1440p) and 3x (2160p) internal resolution with sharp, correct text |
 | ⚙️ **Video settings in the game's own menu** | Quality presets, Resolution, Anti-Aliasing, Upscaling, Fullscreen, VSync, Letterbox and Texture Filtering, all usable with a controller |
 | 🗓️ **2008-09 or 2026-27 rosters** | The game's own 2008-09 players by default, or 43 of today's NHL stars with one switch in the game's Visual Settings |
-| 🖼️ **Portraits you can replace** | A neutral silhouette by default; drop in your own picture of any player |
+| 🖼️ **Portraits you can replace** | With 2026-27 rosters, new players get a neutral silhouette; drop in your own picture of any player |
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
 | 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
 | 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
@@ -129,9 +129,10 @@ from all 32 teams.
 
 ### Player portraits
 
-Every player in the lineup screens and the player switch list has a portrait:
+Every player in the lineup screens and the player switch list has a portrait. With the default
+2008-09 rosters, those are the game's own portraits. With 2026-27:
 
-- **Out of the box, new players show a neutral silhouette** framed like the game's own
+- **New players show a neutral silhouette** framed like the game's own
   portraits (above). Sidney Crosby and Alexander Ovechkin, who were in the 2009 game, keep
   their original portraits.
 - **Add your own portrait for any player.** Put a PNG in `roster\headshots-user\` with the same
@@ -184,6 +185,8 @@ Every player in the lineup screens and the player switch list has a portrait:
 - **Quit Game** replaces the console's "Return to Game Library" and closes the game.
 - Options changed in the game's menus (camera, volumes, rules and so on) are saved to
   `nhl3on3.toml`. The original game forgot them at exit.
+- **Visual Settings > Rosters** picks the 2008-09 rosters (the default) or 2026-27; it applies
+  the next time the game starts.
 - `skip_intro = true` in `nhl3on3.toml` skips the EA Sports intro movie.
 
 ---
@@ -335,7 +338,7 @@ video settings, PlayStation prompts, 2026-27 rosters, online play and crash repo
 | Video settings | Not in the game's menu | In the game's own menu, with a restart prompt, rollback and reset key |
 | Performance | Native 60 fps | Fewer GPU stalls and less copying, aimed at lighter hardware |
 | Rosters | 2008-09 | 2008-09 by default, 2026-27 one switch away |
-| Portraits | Original 2009 portraits | Silhouette fallback and your own portraits |
+| Portraits | Original 2009 portraits | Original 2009 portraits by default; with 2026-27, a silhouette fallback and your own portraits |
 | Controller prompts | Xbox only | Xbox or PlayStation, picked automatically |
 | Overlays | Sized by Windows display scaling | Sized for the window, sharp at 4K |
 | Online play | Not available | Ranked 1 vs 1 through your own server over Tailscale |

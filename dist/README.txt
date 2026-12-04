@@ -57,10 +57,11 @@ Visual Settings > Rosters to 2026-27 in the game (or set roster_edition =
 the game then writes the new rosters into your copy at every start, and the
 original files are kept.
 
-New players show a neutral silhouette. To use your own portrait for a player, put
-a PNG in roster\headshots-user\ named like that player's "headshot" in
-roster\roster.json (for example mcdavid.png). Any landscape picture works;
-934 x 506 pixels looks best. Your portraits only change your copy of the game.
+With the 2026-27 rosters, new players show a neutral silhouette. To use your own
+portrait for a player, put a PNG in roster\headshots-user\ named like that
+player's "headshot" in roster\roster.json (for example mcdavid.png). Any
+landscape picture works; 934 x 506 pixels looks best. Your portraits only change
+your copy of the game, and only show with the 2026-27 rosters.
 
 Achievements
 ------------
