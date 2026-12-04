@@ -42,7 +42,20 @@ If the build stops, the launcher shows why. "Try again" picks up where it
 stopped; the full log is logs\build.log.
 
 Keep the "buildkit" folder: the launcher needs it to rebuild the game, for
-example after you update to a new release.
+example after an update.
+
+Updates
+-------
+The launcher asks GitHub for a new release when it opens (at most twice a day)
+and shows "Version X is out" when there is one; "Check for updates" at the top
+asks right away. "Update now" downloads the release, checks it against the
+checksum GitHub lists, installs it in this folder and restarts the launcher,
+which then offers to rebuild the game (5-30 minutes). Your game folder,
+nhl3on3.toml, achievements and your own portraits (roster\headshots-user) stay
+as they are, and the game you built keeps working until you rebuild. Close the
+game before updating. To stop the automatic check, set "CheckForUpdates": false
+in launcher.json. Updating by hand works too: unzip the new release over this
+folder and click "Rebuild now" on the launcher's main screen.
 
 Controls
 --------
@@ -136,8 +149,9 @@ Known issues
 - The launcher isn't code-signed yet, so SmartScreen may warn about it. See the
   Unblock tip in Setup step 1. The game itself is built on your PC and never
   gets the warning.
-- The launcher checks GitHub for a newer release at most twice a day. To turn
-  that off, set "CheckForUpdates": false in launcher.json.
+- The launcher checks GitHub for a newer release at most twice a day (see
+  "Updates" above). To turn that off, set "CheckForUpdates": false in
+  launcher.json.
 
 Licenses are in the licenses folder.
 

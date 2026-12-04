@@ -137,7 +137,18 @@ The script stops if anything from the game (`.xex`, `.big`, ...), `generated/def
 applied: the kit ships it as is.
 
 Bump `<Version>` in `launcher/Nhl3on3Launcher.csproj` for each release so existing players get
-the rebuild prompt. `tools/make_icon.ps1` regenerates `launcher/launcher.ico`.
+the rebuild prompt.
+
+**Updates** (`launcher/Updater.cs`): the launcher installs the newest full GitHub release (not a
+pre-release) from its `*-win-x64.zip` asset, so publish each release with `make_release.ps1 -Zip`'s
+zip attached under that name and tag it `v<version>` matching `buildkit/kit.json`, or the
+launcher refuses it. The download is checked against the SHA-256 GitHub lists for the asset,
+unpacked into `.update\` next to the launcher, and each top-level item the zip holds is swapped in
+by renaming (the old ones go to `.update\old`, put back if a move fails). The player's
+`roster\headshots-user\` moves into the new `roster\`; `game\`, `nhl3on3.exe`, `nhl3on3.toml`,
+`nhl3on3.build.json`, `launcher.json`, `video.pending`, `logs\` and `reports\` are never touched.
+The new launcher deletes `.update\` and offers the rebuild. Under RecompLauncher the launcher
+neither checks nor updates. `tools/make_icon.ps1` regenerates `launcher/launcher.ico`.
 
 **How the launcher builds.** It finds Visual Studio 2026 or its Build Tools with `vswhere`, and
 needs the MSVC x64 tools, Clang 20+, the CMake tools and a Windows SDK. If they're missing it

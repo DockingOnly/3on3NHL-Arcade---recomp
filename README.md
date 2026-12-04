@@ -59,7 +59,7 @@ movies to full matches, has played on PC since 1.0.
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
 | 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
 | 🏆 **Achievements** | All 12 (200G), with pop-ups, a list on **F7**, and unlocks saved between sessions |
-| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, tells you when a new version is out and rebuilds it |
+| 🚀 **Launcher** | Builds the game from your own copy in a few clicks, updates itself from GitHub and rebuilds the game |
 | 🩺 **Bug reports in one click** | Crash reports, and a **Report a problem** button that packs logs and PC details into one zip |
 
 <table>
@@ -295,8 +295,11 @@ your PC:
 4. Click **Play**.
 
 If a build stops, the launcher shows why; **Try again** picks up where it stopped, and the
-full log is `logs\build.log`. The launcher says when a newer release is out; the new release's
-launcher offers to rebuild, and your current build stays in place until the new one is ready.
+full log is `logs\build.log`. The launcher says when a newer release is out, and **Update now**
+(or **Check for updates** at the top) downloads it from GitHub, checks it against the checksum
+GitHub lists and installs it in place; your game files, settings, achievements and portraits stay.
+The new launcher then offers to rebuild, and your current build stays in place until the new one
+is ready. Under RecompLauncher, RecompLauncher brings the updates instead.
 **Reset video settings** puts resolution, upscaling, anti-aliasing and the other video settings
 back to their defaults, the same as holding Shift while the game starts.
 
@@ -416,7 +419,7 @@ executable is never signed or shipped: the launcher builds it on your PC from yo
 
 **Privacy:** the launcher and the game send nothing anywhere unless you ask them to, with one
 exception. The launcher asks GitHub for the newest release at most twice a day, to tell you when
-an update is out; GitHub sees your IP address, as with any visit (see
+an update is out, and downloads it from GitHub only when you click **Update now**; GitHub sees your IP address, as with any visit (see
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
 Turn it off with `"CheckForUpdates": false` in `launcher.json`; it's also off when the game runs
 from RecompLauncher. Online play contacts the server you set in `nhl3on3.toml`, and only once
