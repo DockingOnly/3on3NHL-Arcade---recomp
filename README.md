@@ -9,7 +9,7 @@
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
 The 2009 Xbox Live Arcade hockey game **3 on 3 NHL Arcade**, running natively on PC with
-2026-27 rosters, up to 4K at 60 fps, and achievements. The game's original Xbox 360 (PowerPC)
+its original 2008-09 rosters or today's 2026-27 rosters, up to 4K at 60 fps, and achievements. The game's original Xbox 360 (PowerPC)
 executable is statically recompiled into C++ with the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and built as a normal Windows program,
 so no emulator runs while you play.
@@ -26,11 +26,12 @@ so no emulator runs while you play.
 ![A match at 2x internal resolution](docs/images/gameplay.jpg)
 
 > [!NOTE]
-> **The roster switch is now in the game.** RecompLauncher starts the game directly, so the
-> launcher's old *Original rosters* checkbox could be skipped entirely. Since 1.2.4 you pick
-> rosters in the game: **Help & Options > Settings > Visual Settings > Rosters (Restart)**,
-> **2026-27** or **2008-09**. The change takes effect the next time you start the game. If you
-> had already switched to the originals, that choice carries over.
+> **The original 2008-09 rosters are the default again (since 1.2.5).** The game starts with
+> its own players and their original portraits. For today's NHL stars, set **Help & Options >
+> Settings > Visual Settings > Rosters (Restart)** to **2026-27** and restart the game. When you
+> update, the first start switches your install to 2008-09 once; pick 2026-27 again in that row
+> if you want it, and it stays. With RecompLauncher, the same choice is under the game's
+> settings there.
 
 **Version 1.2.4** moves the **roster switch into the game** (Visual Settings), so it works however
 you start the game, RecompLauncher included. 1.2.2 and 1.2.3 made problems easy to report and fix:
@@ -52,7 +53,7 @@ movies to full matches, has played on PC since 1.0.
 | 🏒 **The full offline game** | Play Now, practice, every menu and intro movie, and full matches against the CPU or with friends on one PC |
 | 🖥️ **Up to 4K at 60 fps** | 2x (1440p) and 3x (2160p) internal resolution with sharp, correct text |
 | ⚙️ **Video settings in the game's own menu** | Quality presets, Resolution, Anti-Aliasing, Upscaling, Fullscreen, VSync, Letterbox and Texture Filtering, all usable with a controller |
-| 🗓️ **2026-27 rosters** | 43 of today's NHL stars, with a switch back to the original 2008-09 players in the game's Visual Settings |
+| 🗓️ **2008-09 or 2026-27 rosters** | The game's own 2008-09 players by default, or 43 of today's NHL stars with one switch in the game's Visual Settings |
 | 🖼️ **Portraits you can replace** | A neutral silhouette by default; drop in your own picture of any player |
 | 🎮 **Xbox and PlayStation controllers** | PlayStation button prompts and controller art when a PlayStation pad is connected |
 | 🌐 **Online play** | Ranked 1 vs 1 against friends through your own server over Tailscale; team play is experimental |
@@ -101,24 +102,26 @@ movies to full matches, has played on PC since 1.0.
   with the window (twice the size at 4K) and stay sharp. `ui_scale` in `nhl3on3.toml` sets your
   own size.
 
-### 2026-27 rosters
+### 2026-27 rosters (optional)
 
 <p align="center"><img src="docs/images/starting-lineups.jpg" alt="Starting lineups with 2026-27 players" width="820"></p>
 
-The game's 43 arcade-star slots are filled with today's NHL: Connor McDavid, Nathan MacKinnon,
+The game plays with its own 2008-09 rosters by default. Switch to 2026-27 and the game's 43
+arcade-star slots are filled with today's NHL: Connor McDavid, Nathan MacKinnon,
 Auston Matthews, Cale Makar, Macklin Celebrini, Connor Bedard, Igor Shesterkin and 36 more,
 from all 32 teams.
 
 - **Up-to-date details.** Names, jersey numbers, positions, handedness and player types (fast,
   strong or all-around) are set for every player, and the roster ships as a readable
   [`roster/roster.json`](roster/roster.json).
-- **Applied to your own copy.** The game writes the roster into your copy every time it starts,
-  so it is always in place, even after a rebuild. The original files are kept.
-- **The classic 2008-09 rosters are one switch away.** In the game, set **Help & Options >
-  Settings > Visual Settings > Rosters** to **2008-09** (or set `roster_edition = "original"` in
-  `nhl3on3.toml`), and the game puts its own players back the next time it starts. Set it to
-  **2026-27** to get the current rosters again. The switch is in the game itself, so it works
-  however you start it, RecompLauncher included.
+- **One switch in the game.** Set **Help & Options > Settings > Visual Settings > Rosters** to
+  **2026-27** (or set `roster_edition = "current"` in `nhl3on3.toml`), and the game uses the
+  new rosters from the next start. Set it back to **2008-09** (the default) for the game's own
+  players. The switch is in the game itself, so it works however you start it, RecompLauncher
+  included.
+- **Applied to your own copy.** With 2026-27 picked, the game writes the roster into your copy
+  every time it starts, so it is always in place, even after a rebuild. The original files are
+  kept.
 - **Teams the 2009 game doesn't have.** Winnipeg and Utah players use Atlanta's and Phoenix's
   slots, and Seattle and Vegas players stand in for other teams, until the current teams are
   added.
@@ -330,7 +333,7 @@ video settings, PlayStation prompts, 2026-27 rosters, online play and crash repo
 | Internal resolution | 1x (higher breaks text and some textures) | 2x and 3x at 60 fps with correct text |
 | Video settings | Not in the game's menu | In the game's own menu, with a restart prompt, rollback and reset key |
 | Performance | Native 60 fps | Fewer GPU stalls and less copying, aimed at lighter hardware |
-| Rosters | 2008-09 | 2026-27, with the originals one switch away |
+| Rosters | 2008-09 | 2008-09 by default, 2026-27 one switch away |
 | Portraits | Original 2009 portraits | Silhouette fallback and your own portraits |
 | Controller prompts | Xbox only | Xbox or PlayStation, picked automatically |
 | Overlays | Sized by Windows display scaling | Sized for the window, sharp at 4K |
