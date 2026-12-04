@@ -1,7 +1,7 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-v1.2.5 (Dec 3, 2026). Anything marked 🟡 is in the code but not
+v1.2.6 (Dec 3, 2026). Anything marked 🟡 is in the code but not
 finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
