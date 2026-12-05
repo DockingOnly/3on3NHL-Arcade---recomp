@@ -326,8 +326,24 @@ folder there (its **Saves** button opens it) instead of `Documents\nhl3on3\`.
 
 ### What your PC needs
 
-| Component | Minimum |
-|---|---|
+| | Minimum | Recommended |
+|---|---|---|
+| **Plays at** | 1X (720p), **Low** preset | 2X (1440p) or 3X (4K), **Medium** or **High** preset |
+| **OS** | Windows 10, 64-bit | Windows 11 |
+| **CPU** | 4 cores, x86-64 with SSE4.2 (AVX not needed) | 8 cores or more: the one-time build takes about 2 minutes on 8 cores, up to 30 on 4 |
+| **GPU** | Direct3D 12, feature level 11_0 (GeForce GTX 600, Radeon HD 7000, Intel HD 4600 or newer) | GeForce RTX 3060 / Radeon RX 6600 class for 2X; RTX 4070 / RX 7800 XT class for 3X |
+| **RAM** | 8 GB | 16 GB |
+| **Storage** | 15 GB free: about 500 MB for the game, 10 GB for Microsoft's C++ Build Tools and 4 GB on the system drive while it builds | The same, on an SSD |
+| **Controller** | An Xbox or PlayStation controller | One per player, up to four |
+| **Internet** | For the one-time Build Tools download (a few GB) | Also for updates and online play |
+
+Tested on: a **GeForce RTX 4080 with a Ryzen 7 9800X3D** holds 60 fps in matches at 1X, 2X and
+3X; a **GeForce RTX 3070 with a Core i9-10850K** holds 60 at 1X. The minimum and the other
+recommended cards are estimates: if you play on hardware like them, a frame rate report (press
+**F3**) in an issue helps. On older or laptop graphics cards, start with the **Low** preset and
+check the frame rate before going higher.
+
+---|---|
 | OS | Windows 10 or 11 (64-bit) |
 | CPU | x86-64 with SSE4.2; AVX is not required |
 | GPU | Any card with Direct3D 12 |
