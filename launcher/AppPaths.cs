@@ -18,6 +18,12 @@ static class AppPaths
     public static string LogsDir => Path.Combine(BaseDir, "logs");
     public static string BuildLog => Path.Combine(LogsDir, "build.log");
 
+    /// <summary>The game's user folder (achievements, saves, shader cache, screenshots):
+    /// Documents\nhl3on3 unless nhl3on3.toml sets user_data_root.</summary>
+    public static string UserDataDir => GameConfig.Get("user_data_root") is { Length: > 0 } dir
+        ? dir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "nhl3on3");
+    public static string ScreenshotsDir => Path.Combine(UserDataDir, "screenshots");
+
     public static string KitDir => Environment.GetEnvironmentVariable("NHL3ON3_BUILDKIT") is { Length: > 0 } dir
         ? dir : Path.Combine(BaseDir, "buildkit");
     public static string KitSource => Path.Combine(KitDir, "source");

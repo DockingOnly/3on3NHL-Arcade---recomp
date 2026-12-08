@@ -52,6 +52,19 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
   achievements list, pop-ups and other overlays grow with the window (2x at 4K) with sharp
   text, and `ui_scale` in `nhl3on3.toml` overrides it.
 
+## Quality of life
+
+Not released yet (planned for 1.2.8):
+
+- 🟡 **Pauses in the background** (`pause_on_focus_loss`, `src/nhl3on3_overlay.cpp`): the frame
+  swap waits and the sound is muted while the window isn't in front; never in online play.
+- 🟡 **F12 screenshots** of the game's own picture to `Documents\nhl3on3\screenshots\`, and a
+  Screenshots link in the launcher.
+- 🟡 **F9 frame-rate counter** (`show_fps`, remembered) and a one-time hotkey hint at the first start.
+- 🟡 **Discord Rich Presence** (`src/nhl3on3_discord.cpp`): menus or match, from the front end's
+  state manager, over Discord's local pipe. Needs the project's Discord application ID in
+  `discord_app_id`.
+
 ## Online play
 
 The game's online mode used Xbox Live sign-in plus EA's Blaze servers, both of which are gone.
@@ -117,7 +130,9 @@ Current rosters built into the game rather than installed as a mod.
   drives its Easy Setup (`--prepare`), start (`--play`), settings page, crash message (exit code 3)
   and folders. It validates against RecompLauncher's schema.
 - ⬜ Installing and choosing mods.
-- ⬜ An achievements page that works without starting the game.
+- 🟡 **An achievements page** that works without starting the game: the game writes its list and
+  icons next to the saved unlocks at every start (`58410975.list.json`), and **Achievements**
+  under the Play button shows them with unlock dates (`launcher/Achievements.cs`). Not released yet.
 - ✅ **Updates itself** (since 1.2.7): the Play screen says when a newer version is out, and
   **Update now** (or **Check for updates** in the title bar) downloads the release from GitHub,
   checks its checksum, installs it in place with a rollback if a file is in use, restarts and

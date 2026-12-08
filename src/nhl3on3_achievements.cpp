@@ -16,7 +16,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 #include <fmt/format.h>
 #include <rex/logging.h>
@@ -25,6 +28,7 @@
 #include <rex/memory.h>
 #include <rex/system/achievement_manager.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/util/xdbf_utils.h>
 
 extern "C" void __imp__sub_8265E890(PPCContext& __restrict ctx, uint8_t* base);
 
@@ -36,6 +40,80 @@ constexpr int kAchievementCount = 12;
 
 inline uint32_t Load32(uint8_t* base, uint32_t address) {
   return __builtin_bswap32(*reinterpret_cast<volatile uint32_t*>(base + address));
+}
+
+std::string JsonString(const std::string& text) {
+  std::string out = "\"";
+  for (const unsigned char c : text) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          out += fmt::format("\\u{:04x}", c);
+        } else {
+          out += char(c);
+        }
+    }
+  }
+  return out + "\"";
+}
+
+// The launcher's achievements page reads this; the unlocks stay in the runtime's own
+// <title>.toml beside it. Written at every start, so a new release's data replaces the old.
+void ExportAchievements(rex::system::KernelState& kernel,
+                        const std::vector<rex::system::AchievementInfo>& list,
+                        const std::filesystem::path& user_data_root) {
+  if (user_data_root.empty()) {
+    return;
+  }
+  namespace fs = std::filesystem;
+  const fs::path dir = user_data_root / "achievements";
+  std::error_code ec;
+  fs::create_directories(dir / "icons", ec);
+  const auto db = kernel.title_xdbf();
+  std::string json = fmt::format("{{\n  \"title_id\": \"{:08X}\",\n  \"achievements\": [",
+                                 kernel.title_id());
+  bool first = true;
+  int icons = 0;
+  for (const auto& a : list) {
+    std::string icon;
+    if (a.image_id && db.is_valid()) {
+      if (const auto block = db.GetEntry(rex::system::util::XdbfSection::kImage, a.image_id)) {
+        icon = fmt::format("icons/{}.png", a.image_id);
+        std::ofstream file(dir / icon, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(block.buffer), std::streamsize(block.size));
+        icons += file.good() ? 1 : 0;
+      }
+    }
+    json += fmt::format(
+        "{}\n    {{\"id\": {}, \"name\": {}, \"description\": {}, \"locked_description\": {}, "
+        "\"gamerscore\": {}, \"icon\": {}}}",
+        first ? "" : ",", a.id, JsonString(a.label), JsonString(a.description),
+        JsonString(a.unachieved_description), a.gamerscore, JsonString(icon));
+    first = false;
+  }
+  json += "\n  ]\n}\n";
+  const fs::path path = dir / fmt::format("{:08X}.list.json", kernel.title_id());
+  fs::path temp = path;
+  temp += ".tmp";
+  {
+    std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+    file << json;
+    if (!file.good()) {
+      REXLOG_WARN("[achievements] could not write {}", temp.string());
+      return;
+    }
+  }
+  fs::rename(temp, path, ec);
+  if (ec) {
+    REXLOG_WARN("[achievements] could not write {}: {}", path.string(), ec.message());
+    return;
+  }
+  REXLOG_INFO("[achievements] list for the launcher: {} ({} icons)", path.string(), icons);
 }
 
 }  // namespace
@@ -73,7 +151,7 @@ extern "C" REX_FUNC(sub_8265E890) {
 
 namespace nhl3on3 {
 
-void StartAchievements() {
+void StartAchievements(const std::filesystem::path& user_data_root) {
   auto* kernel = rex::system::kernel_state();
   if (!kernel) {
     REXLOG_WARN("[achievements] no kernel; achievements are off");
@@ -100,6 +178,7 @@ void StartAchievements() {
       REXLOG_WARN("[achievements] the game's #{} is id {}, which the title data lacks", i, id);
     }
   }
+  ExportAchievements(*kernel, list, user_data_root);
   manager.RegisterUnlockCallback([](const rex::system::AchievementEvent& event) {
     REXLOG_INFO("[achievements] unlocked {} '{}' ({}G), saved", event.achievement.id,
                 event.achievement.label, event.achievement.gamerscore);

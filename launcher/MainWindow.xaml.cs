@@ -78,7 +78,7 @@ public partial class MainWindow : Window, IBuildReporter
 
     void ShowPanel(FrameworkElement panel, int step)
     {
-        foreach (var p in new FrameworkElement[] { SetupPanel, BuildPanel, ReadyPanel })
+        foreach (var p in new FrameworkElement[] { SetupPanel, BuildPanel, ReadyPanel, AchievementsPanel })
         {
             if (p == panel)
             {
@@ -586,8 +586,40 @@ public partial class MainWindow : Window, IBuildReporter
         }
         else CrashNotice.Visibility = Visibility.Collapsed;
 
+        var achievements = Achievements.Load();
+        AchievementsButtonText.Text = achievements is { } a
+            ? $"Achievements · {a.Earned} of {a.Total} · {a.EarnedPoints}G"
+            : "Achievements";
+
         _ = CheckForReleaseAsync();
     }
+
+    // ------------------------------------------------------------------ achievements (Achievements.cs)
+
+    void Achievements_Click(object sender, RoutedEventArgs e)
+    {
+        var summary = Achievements.Load();
+        bool any = summary != null;
+        AchievementsEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        AchievementsScroll.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        AchievementsList.ItemsSource = summary?.Entries;
+        AchievementsSummary.Text = summary is { } s
+            ? $"{s.Earned} of {s.Total} unlocked · {s.EarnedPoints} of {s.TotalPoints}G"
+            : "";
+        AchievementsScroll.ScrollToTop();
+        ShowPanel(AchievementsPanel, 2);
+        // The bar's track is the panel's width less its margins; measure once it is laid out.
+        Dispatcher.BeginInvoke(() =>
+        {
+            var track = (FrameworkElement)AchievementsProgress.Parent;
+            double share = summary is { TotalPoints: > 0 } t ? (double)t.EarnedPoints / t.TotalPoints : 0;
+            AchievementsProgress.BeginAnimation(WidthProperty,
+                new DoubleAnimation(0, track.ActualWidth * share, TimeSpan.FromMilliseconds(450))
+                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    void AchievementsBack_Click(object sender, RoutedEventArgs e) => ShowReady();
 
     // ------------------------------------------------------------------ updates (Updater.cs)
 
@@ -868,6 +900,14 @@ public partial class MainWindow : Window, IBuildReporter
     }
 
     void OpenFolder_Click(object sender, RoutedEventArgs e) => Shell("explorer.exe", AppPaths.BaseDir);
+
+    // F12 in game saves screenshots here; the folder is made on first use, so make it now too.
+    void Screenshots_Click(object sender, RoutedEventArgs e)
+    {
+        try { Directory.CreateDirectory(AppPaths.ScreenshotsDir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Shell("explorer.exe", AppPaths.ScreenshotsDir);
+    }
 
     void Settings_Click(object sender, RoutedEventArgs e)
     {

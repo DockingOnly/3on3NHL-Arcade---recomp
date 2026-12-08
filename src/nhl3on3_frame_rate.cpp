@@ -12,6 +12,7 @@
 // way past 60 fps.
 
 #include "nhl3on3_frame_rate.h"
+#include "nhl3on3_overlay.h"
 
 #include <atomic>
 #include <chrono>
@@ -95,6 +96,8 @@ rex::ui::FrameStats GuestFrameStats() {
 
 extern "C" REX_FUNC(__imp__sub_822D4C00);
 extern "C" REX_FUNC(sub_822D4C00) {
+  // While the window is in the background the game waits here (nhl3on3_overlay.cpp).
+  nhl3on3::WaitWhilePaused();
   const uint32_t value = ctx.r3.u32;
   const uint32_t interval = (value >> 8) & 0xF;
   if (nhl3on3::g_game_interval.exchange(interval) != interval && REXCVAR_GET(fps_log)) {
