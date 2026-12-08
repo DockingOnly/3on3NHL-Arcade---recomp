@@ -20,6 +20,7 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include "nhl3on3_discord.h"
 #include "nhl3on3_video_settings.h"
 
 REXCVAR_DEFINE_BOOL(skip_intro, false, "NHL3on3/General",
@@ -243,6 +244,7 @@ extern "C" REX_FUNC(sub_82C00AA0) {
     if (REXCVAR_GET(log_ui_trace)) {
       REXLOG_INFO("[ui] trace: {}", text);
     }
+    nhl3on3::OnFrontEndTrace(text);  // menus or match, for Discord (nhl3on3_discord.cpp)
   }
 }
 

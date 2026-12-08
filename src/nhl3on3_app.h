@@ -19,7 +19,9 @@
 #include "kernel_stubs.h"
 #include "nhl3on3_achievements.h"
 #include "nhl3on3_crash.h"
+#include "nhl3on3_discord.h"
 #include "nhl3on3_frame_rate.h"
+#include "nhl3on3_overlay.h"
 #include "nhl3on3_roster.h"
 #include "nhl3on3_settings.h"
 #include "nhl3on3_ui_patch.h"
@@ -98,6 +100,7 @@ class Nhl3on3App : public rex::ReXApp {
   // (bind_achievements, F7 by default).
   void OnPostSetup() override {
     SetGuestFrameStats(nhl3on3::GuestFrameStats);
+    nhl3on3::SetOverlayRuntime(runtime(), user_data_root());
     nhl3on3::SetAchievementsOpener([this] {
       app_context().CallInUIThreadDeferred([] {
         rex::ui::KeyEvent press(nullptr,
@@ -120,13 +123,27 @@ class Nhl3on3App : public rex::ReXApp {
     });
   }
 
-  // The runtime has read the title's achievements and the saved unlocks by now.
-  void OnPreLaunchModule() override { nhl3on3::StartAchievements(); }
+  // The runtime has read the title's achievements and the saved unlocks by now. The hotkey
+  // hints show once per config, from the game's first frame (nhl3on3_overlay.cpp).
+  void OnPreLaunchModule() override {
+    nhl3on3::StartAchievements(user_data_root());
+    nhl3on3::ShowFirstRunHints();
+    nhl3on3::StartDiscordPresence();
+  }
+
+  // Screenshots (F12), the frame-rate counter (F9) and the paused banner.
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    nhl3on3::SetupOverlay(drawer, [this](std::function<void()> work) {
+      app_context().CallInUIThreadDeferred(std::move(work));
+    });
+  }
+
+  // The game pauses while its window is in the background (pause_on_focus_loss).
+  void OnWindowFocusChanged(bool focused) override { nhl3on3::OnFocusChanged(focused); }
 
   // Other hooks available for customization:
   // void OnLoadXexImage(std::string& xex_image) override {}
   // void OnPostLoadXexImage() override {}
-  // void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {}
   // std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override;
   // std::unique_ptr<rex::ui::AchievementNotificationDialog>
   // CreateAchievementNotificationDialog() override;

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Windows x64](https://img.shields.io/badge/Windows-x64-blue)
-![Version 1.2.7](https://img.shields.io/badge/version-1.2.7-brightgreen)
+![Version 1.2.8](https://img.shields.io/badge/version-1.2.8-brightgreen)
 ![Online: via Tailscale](https://img.shields.io/badge/online-via%20Tailscale-blue)
 [![Forked from Wndwsqrrl/3on3NHL-recomp](https://img.shields.io/badge/fork%20of-Wndwsqrrl%2F3on3NHL--recomp-orange)](https://github.com/Wndwsqrrl/3on3NHL-recomp)
 
@@ -33,7 +33,9 @@ so no emulator runs while you play.
 > if you want it, and it stays. With RecompLauncher, the same choice is under the game's
 > settings there.
 
-**Version 1.2.7** lets the launcher **update itself**: **Update now** downloads the new release from
+**Version 1.2.8** adds the little things: the game **pauses when you switch windows**, **F12**
+saves screenshots, **F9** shows the frame rate, the launcher lists your **achievements**, and
+Discord shows what you're playing. Since 1.2.7 the launcher **updates itself**: **Update now** downloads the new release from
 GitHub and installs it in place, keeping your game, settings and portraits. It's listed on RecompLauncher
 and starts with the game's **original 2008-09 rosters**, with **2026-27** one switch
 away in the game's Visual Settings, which works however you start the game, RecompLauncher
@@ -99,8 +101,12 @@ movies to full matches, has played on PC since 1.0.
   less a frame), and no longer holds the game up while those copies are in flight. The game's
   main thread now sleeps while it waits for the GPU instead of keeping a CPU core at 100%,
   which frees about one core for the GPU emulation on 4- and 6-core CPUs.
-- **Frame-rate overlay.** Press **F3** in game. The log also records the frame rate and where
-  the frame time goes, which helps with bug reports.
+- **Frame-rate counter.** Press **F9** in game for a small counter in the corner (it stays on
+  until you press F9 again), or **F3** for the debug overlay. The log also records the frame
+  rate and where the frame time goes, which helps with bug reports.
+- **Screenshots.** Press **F12** to save the game's picture at its full internal resolution
+  (up to 4K, without overlays) to `Documents\nhl3on3\screenshots\`. The launcher's
+  **Screenshots** link opens that folder.
 - **Overlays sized for your screen.** The achievements list, pop-ups and other overlays grow
   with the window (twice the size at 4K) and stay sharp. `ui_scale` in `nhl3on3.toml` sets your
   own size.
@@ -169,6 +175,10 @@ Every player in the lineup screens and the player switch list has a portrait. Wi
 - **Steam can stay open.** PlayStation controllers work while Steam is running.
 - **The mouse cursor stays out of the way.** It hides while you play and comes back when you
   move the mouse.
+- **Pauses in the background.** Switch to another window and the game stops, clock, sound and
+  all, until you click back on it. Online play never pauses. `pause_on_focus_loss = false` in
+  `nhl3on3.toml` turns this off.
+- **Hotkey hints.** The first start shows the hotkeys (F7, F9, F12) for a few seconds.
 
 ### Achievements
 
@@ -181,6 +191,8 @@ Every player in the lineup screens and the player switch list has a portrait. Wi
 - Open the list from the **Achievements** item in the main menu or pause menu, or press
   **F7** anywhere.
 - The two online achievements, *Let's Play* and *Team Player*, are earned in online play.
+- The launcher shows them too: **Achievements** under the Play button lists what you've
+  unlocked and when, without starting the game (after the game has run once).
 
 ### Menus and options
 
@@ -190,6 +202,8 @@ Every player in the lineup screens and the player switch list has a portrait. Wi
 - **Visual Settings > Rosters** picks the 2008-09 rosters (the default) or 2026-27; it applies
   the next time the game starts.
 - `skip_intro = true` in `nhl3on3.toml` skips the EA Sports intro movie.
+- **Discord.** With the Discord app running, your profile shows *In the menus* or *In a
+  match* and for how long. `discord_presence = false` in `nhl3on3.toml` turns it off.
 
 ---
 
@@ -283,7 +297,7 @@ more portraits, secret players, DLSS and mods. [ROADMAP.md](ROADMAP.md) has the 
 
 ### Download
 
-Get **1.2.7** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
+Get **1.2.8** from the [Releases page](https://github.com/DockingOnly/3on3NHL-Arcade---recomp/releases).
 A release ships the launcher and a build kit (the port's source and the patched ReXGlue SDK)
 instead of a prebuilt game. You point the launcher at your own copy and it does the rest on
 your PC:

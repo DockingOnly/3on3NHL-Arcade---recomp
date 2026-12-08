@@ -37,6 +37,8 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_gpu_wait.cpp
     src/nhl3on3_achievements.cpp
     src/nhl3on3_crash.cpp
+    src/nhl3on3_overlay.cpp
+    src/nhl3on3_discord.cpp
 )
 
 if(WIN32)
@@ -49,7 +51,7 @@ rexglue_setup_target(nhl3on3 GPU_PLUGINS xenos)
 
 # Online play uses Winsock on Windows; BSD sockets are in libc on Linux.
 if(WIN32)
-    target_link_libraries(nhl3on3 PRIVATE ws2_32 dbghelp)
+    target_link_libraries(nhl3on3 PRIVATE ws2_32 dbghelp ole32 windowscodecs)
 endif()
 
 # Default settings, read by the runtime from the executable's folder.
