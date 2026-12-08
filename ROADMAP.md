@@ -1,7 +1,7 @@
 # Roadmap
 
 The README's milestones and planned work as one checklist, with where each item stands as of
-v1.2.7 (Dec 4, 2026). Anything marked 🟡 is in the code but not
+v1.2.8 (Dec 8, 2026). Anything marked 🟡 is in the code but not
 finished or not in a release yet.
 
 Legend: ✅ done · 🟡 started (in the code, not finished or not released) · ⬜ not started
@@ -54,16 +54,16 @@ This fork's main goal: running the game sharper, smoother and on modern hardware
 
 ## Quality of life
 
-Not released yet (planned for 1.2.8):
+All since 1.2.8:
 
-- 🟡 **Pauses in the background** (`pause_on_focus_loss`, `src/nhl3on3_overlay.cpp`): the frame
+- ✅ **Pauses in the background** (`pause_on_focus_loss`, `src/nhl3on3_overlay.cpp`): the frame
   swap waits and the sound is muted while the window isn't in front; never in online play.
-- 🟡 **F12 screenshots** of the game's own picture to `Documents\nhl3on3\screenshots\`, and a
-  Screenshots link in the launcher.
-- 🟡 **F9 frame-rate counter** (`show_fps`, remembered) and a one-time hotkey hint at the first start.
-- 🟡 **Discord Rich Presence** (`src/nhl3on3_discord.cpp`): menus or match, from the front end's
-  state manager, over Discord's local pipe. Needs the project's Discord application ID in
-  `discord_app_id`.
+- ✅ **F12 screenshots** of the game's own picture at its internal resolution (2560×1440 at 2x)
+  to `Documents\nhl3on3\screenshots\`, and a Screenshots link in the launcher.
+- ✅ **F9 frame-rate counter** (`show_fps`, remembered) and a one-time hotkey hint at the first start.
+- ✅ **Discord Rich Presence** (`src/nhl3on3_discord.cpp`): menus, match or online with a timer
+  and the roster edition, from the front end's state manager, over Discord's local pipe. Uses
+  the project's Discord application (`discord_app_id`); `discord_presence = false` turns it off.
 
 ## Online play
 
@@ -130,9 +130,9 @@ Current rosters built into the game rather than installed as a mod.
   drives its Easy Setup (`--prepare`), start (`--play`), settings page, crash message (exit code 3)
   and folders. It validates against RecompLauncher's schema.
 - ⬜ Installing and choosing mods.
-- 🟡 **An achievements page** that works without starting the game: the game writes its list and
-  icons next to the saved unlocks at every start (`58410975.list.json`), and **Achievements**
-  under the Play button shows them with unlock dates (`launcher/Achievements.cs`). Not released yet.
+- ✅ **An achievements page** that works without starting the game (since 1.2.8): the game writes
+  its list and icons next to the saved unlocks at every start (`58410975.list.json`), and
+  **Achievements** under the Play button shows them with unlock dates (`launcher/Achievements.cs`).
 - ✅ **Updates itself** (since 1.2.7): the Play screen says when a newer version is out, and
   **Update now** (or **Check for updates** in the title bar) downloads the release from GitHub,
   checks its checksum, installs it in place with a rollback if a file is in use, restarts and
