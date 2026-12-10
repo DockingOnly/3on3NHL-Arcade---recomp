@@ -39,6 +39,10 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_crash.cpp
     src/nhl3on3_overlay.cpp
     src/nhl3on3_discord.cpp
+    # --- Dock UI: the overlays' shared look (game-agnostic) ---
+    src/dock/dock_ui.cpp
+    src/dock/dock_toasts.cpp
+    src/dock/dock_achievements.cpp
 )
 
 if(WIN32)

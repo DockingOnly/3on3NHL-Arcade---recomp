@@ -12,10 +12,15 @@
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
+#include <rex/runtime.h>
+#include <rex/system/achievement_manager.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/ui_event.h>
 #include <rex/ui/window.h>
 
+#include "dock/dock_achievements.h"
+#include "dock/dock_toasts.h"
+#include "dock/dock_ui.h"
 #include "kernel_stubs.h"
 #include "nhl3on3_achievements.h"
 #include "nhl3on3_crash.h"
@@ -101,14 +106,12 @@ class Nhl3on3App : public rex::ReXApp {
   void OnPostSetup() override {
     SetGuestFrameStats(nhl3on3::GuestFrameStats);
     nhl3on3::SetOverlayRuntime(runtime(), user_data_root());
-    nhl3on3::SetAchievementsOpener([this] {
-      app_context().CallInUIThreadDeferred([] {
-        rex::ui::KeyEvent press(nullptr,
-                                rex::ui::ParseVirtualKey(rex::cvar::GetFlagByName("bind_achievements")),
-                                0, false, false, false, false, false);
-        rex::ui::ProcessKeyEvent(press);
-      });
-    });
+    nhl3on3::SetAchievementsOpener([this] { ToggleAchievements(); });
+    // Toasts (Dock UI, src/dock) wait for the game's first frame.
+    dock::SetupToasts(
+        imgui_drawer(), immediate_drawer(), runtime(),
+        [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); },
+        [] { return nhl3on3::GuestFrameStats().frame_count > 0; });
     // Window changes from the Visual settings rows (fullscreen) run on the UI thread.
     nhl3on3::SetUiThreadCaller(
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); });
@@ -126,6 +129,8 @@ class Nhl3on3App : public rex::ReXApp {
   // The runtime has read the title's achievements and the saved unlocks by now. The hotkey
   // hints show once per config, from the game's first frame (nhl3on3_overlay.cpp).
   void OnPreLaunchModule() override {
+    achievements().RegisterNotificationCallback(
+        [](const rex::system::AchievementEvent& event) { dock::ShowAchievement(event.achievement); });
     nhl3on3::StartAchievements(user_data_root());
     nhl3on3::ShowFirstRunHints();
     nhl3on3::StartDiscordPresence();
@@ -141,13 +146,49 @@ class Nhl3on3App : public rex::ReXApp {
   // The game pauses while its window is in the background (pause_on_focus_loss).
   void OnWindowFocusChanged(bool focused) override { nhl3on3::OnFocusChanged(focused); }
 
+  // --- Dock UI (src/dock): the overlays' shared look --------------------------------------
+
+  // Segoe UI in four faces, baked at the UI scale (this runs again when the scale changes).
+  void OnConfigureFonts(ImFontAtlas* atlas) override {
+    dock::SetTheme({.product = "NHL 3on3 Arcade"});
+    dock::AddFonts(atlas);
+  }
+
+  // The achievements list (F7, or the game's Achievements menu item).
+  std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override {
+    if (!runtime() || !runtime()->kernel_state() || !imgui_drawer() || !immediate_drawer()) {
+      return nullptr;
+    }
+    return std::make_unique<dock::AchievementsPanel>(
+        imgui_drawer(), immediate_drawer(), runtime(), &achievements(),
+        [this] { ToggleAchievements(); }, rex::cvar::GetFlagByName("bind_achievements"));
+  }
+
+  // Unlock toasts come from dock::ShowAchievement (OnPreLaunchModule) instead of the SDK's
+  // dialog, which would stay attached (and the UI layer drawn) all game long.
+  std::unique_ptr<rex::ui::AchievementNotificationDialog> CreateAchievementNotificationDialog()
+      override {
+    return nullptr;
+  }
+
+  void OnShutdown() override { dock::ShutdownToasts(); }
+
+ private:
+  // The SDK owns the achievements overlay and toggles it with its hotkey, so opening or closing
+  // it from elsewhere presses that key (on the UI thread's next turn).
+  void ToggleAchievements() {
+    app_context().CallInUIThreadDeferred([] {
+      rex::ui::KeyEvent press(nullptr,
+                              rex::ui::ParseVirtualKey(rex::cvar::GetFlagByName("bind_achievements")),
+                              0, false, false, false, false, false);
+      rex::ui::ProcessKeyEvent(press);
+    });
+  }
+
+ public:
   // Other hooks available for customization:
   // void OnLoadXexImage(std::string& xex_image) override {}
   // void OnPostLoadXexImage() override {}
-  // std::unique_ptr<rex::ui::ImGuiDialog> CreateAchievementsOverlay() override;
-  // std::unique_ptr<rex::ui::AchievementNotificationDialog>
-  // CreateAchievementNotificationDialog() override;
-  // void OnShutdown() override {}
 
  private:
   std::filesystem::path config_path_;

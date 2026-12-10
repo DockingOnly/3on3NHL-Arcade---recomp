@@ -9,13 +9,16 @@
 // output, at the internal resolution, without overlays or letterbox) saved as a PNG through
 // Windows Imaging Component, in Documents\nhl3on3\screenshots.
 //
-// The overlay (frame rate, toasts, the paused banner) is an ImGui dialog that only exists while
-// it has something to show: with any dialog up the presenter draws the UI layer every frame,
-// which the game shouldn't pay for when nothing is there.
+// The overlay (frame rate, the paused card) is an ImGui dialog that only exists while it has
+// something to show: with any dialog up the presenter draws the UI layer every frame, which the
+// game shouldn't pay for when nothing is there. Toasts are Dock UI's (src/dock), which works
+// the same way.
 
 #include "nhl3on3_overlay.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <condition_variable>
 #include <ctime>
@@ -36,6 +39,8 @@
 #include <rex/ui/keybinds.h>
 #include <rex/ui/presenter.h>
 
+#include "dock/dock_toasts.h"
+#include "dock/dock_ui.h"
 #include "nhl3on3_frame_rate.h"
 #include "nhl3on3_settings.h"
 
@@ -67,8 +72,6 @@ REXCVAR_DECLARE(bool, audio_mute);
 namespace nhl3on3 {
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 rex::ui::ImGuiDrawer* g_drawer = nullptr;
 std::function<void(std::function<void()>)> g_ui_thread;
 rex::Runtime* g_runtime = nullptr;
@@ -83,14 +86,7 @@ bool g_muted_by_pause = false;  // UI thread
 
 // --- Overlay -------------------------------------------------------------------------------
 
-struct Toast {
-  std::string text;
-  std::chrono::milliseconds length{0};
-  Clock::time_point until{};  // zero until the game shows its first frame
-};
-
 // UI thread only.
-Toast g_toast;
 bool g_refresh_queued = false;
 std::atomic<bool> g_capturing{false};
 
@@ -103,67 +99,64 @@ class Overlay final : public rex::ui::ImGuiDialog {
  protected:
   void OnDraw(ImGuiIO& io) override {
     const auto frames = GuestFrameStats();
-    constexpr ImGuiWindowFlags kFlags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoFocusOnAppearing;
-    const float margin = io.DisplaySize.y * 0.02f;
+    const dock::Theme& t = dock::GetTheme();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float margin = std::round(io.DisplaySize.y * 0.02f);
 
     // While paused no frames come, so the last rate would be stale.
     const bool paused = g_paused.load(std::memory_order_relaxed);
     if (REXCVAR_GET(show_fps) && frames.frame_count > 0 && !paused) {
-      ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - margin, margin), ImGuiCond_Always,
-                              ImVec2(1, 0));
-      ImGui::SetNextWindowBgAlpha(0.45f);
-      if (ImGui::Begin("##nhl3on3_fps", nullptr, kFlags)) {
-        ImGui::Text("%.0f FPS  %.1f ms", frames.fps, frames.frame_time_ms);
-      }
-      ImGui::End();
+      // "60 FPS  16.7 MS" in a small card, top right.
+      const std::string fps = fmt::format("{:.0f}", frames.fps);
+      const std::string ms = fmt::format("{:.1f} ms", frames.frame_time_ms);
+      const float fps_w = dock::MeasureText(dock::Font::kTitle, fps).x;
+      const float w = 14.0f + fps_w + 4.0f + dock::CaptionWidth("FPS") + 10.0f +
+                      dock::CaptionWidth(ms) + 14.0f;
+      const ImVec2 max(io.DisplaySize.x - margin, margin + 32.0f);
+      const ImVec2 min(max.x - std::round(w), margin);
+      dock::DrawCard(dl, min, max, 1.0f, ImVec4(0, 0, 0, 0), 16.0f);
+      const float ty = min.y + (32.0f - dock::FontSize(dock::Font::kTitle) * 1.3f) * 0.5f;
+      const float cy = min.y + (32.0f - dock::FontSize(dock::Font::kCaption)) * 0.5f - 1.0f;
+      float x = min.x + 14.0f;
+      const ImVec4& rate = frames.fps >= 55.0f ? t.text : t.reward;
+      dock::DrawLabel(dl, dock::Font::kTitle, ImVec2(x, ty), dock::Col(rate), fps);
+      x += fps_w + 4.0f;
+      dock::DrawCaption(dl, ImVec2(x, cy), dock::Col(t.text_dim), "FPS");
+      x += dock::CaptionWidth("FPS") + 10.0f;
+      dock::DrawCaption(dl, ImVec2(x, cy), dock::Col(t.text_faint), ms);
     }
 
     if (paused) {
-      ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
-                              ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-      ImGui::SetNextWindowBgAlpha(0.7f);
-      if (ImGui::Begin("##nhl3on3_paused", nullptr, kFlags)) {
-        ImGui::SetWindowFontScale(2.0f);
-        ImGui::TextUnformatted("PAUSED");
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextUnformatted("Click the game window to continue");
+      // The game behind is frozen: dim it and show a card in the middle.
+      if (paused_at_ < 0.0f) {
+        paused_at_ = float(ImGui::GetTime());
       }
-      ImGui::End();
-    }
-
-    if (!g_toast.text.empty()) {
-      const auto now = Clock::now();
-      // A toast waits for the game's first frame, so it isn't spent on a black window.
-      if (g_toast.until == Clock::time_point{} && frames.frame_count > 0) {
-        g_toast.until = now + g_toast.length;
-      }
-      if (g_toast.until != Clock::time_point{}) {
-        const float left = std::chrono::duration<float>(g_toast.until - now).count();
-        if (left <= 0) {
-          g_toast = Toast{};
-          QueueRefresh();
-        } else {
-          const float alpha = left < 0.5f ? left / 0.5f : 1.0f;
-          ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-          // Top centre: the game's help bar and menus sit at the bottom.
-          ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, margin * 2), ImGuiCond_Always,
-                                  ImVec2(0.5f, 0.0f));
-          ImGui::SetNextWindowBgAlpha(0.75f);
-          if (ImGui::Begin("##nhl3on3_toast", nullptr, kFlags)) {
-            ImGui::SetWindowFontScale(1.25f);
-            ImGui::TextUnformatted(g_toast.text.c_str());
-          }
-          ImGui::End();
-          ImGui::PopStyleVar();
-        }
-      }
+      const float in = dock::Rise(float(ImGui::GetTime()) - paused_at_, 0.0f, 0.3f);
+      ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize,
+                                                    dock::Col(ImVec4(0, 0.01f, 0.03f, 0.5f), in));
+      const char* line = "Click the game window to continue";
+      const float w = std::max(dock::MeasureText(dock::Font::kBody, line).x,
+                               dock::MeasureText(dock::Font::kDisplay, "Paused").x) +
+                      28.0f + 32.0f;
+      const float h = 112.0f;
+      const ImVec2 min(std::round((io.DisplaySize.x - w) * 0.5f),
+                       std::round((io.DisplaySize.y - h) * 0.5f + (1.0f - in) * 10.0f));
+      const ImVec2 max(min.x + w, min.y + h);
+      dock::DrawCard(dl, min, max, in, t.accent, 26.0f);
+      dock::DrawCaption(dl, ImVec2(min.x + 28.0f, min.y + 20.0f), dock::Col(t.accent, in),
+                        t.product.empty() ? std::string("Game") : t.product);
+      dock::DrawLabel(dl, dock::Font::kDisplay, ImVec2(min.x + 27.0f, min.y + 34.0f),
+                     dock::Col(t.text, in), "Paused");
+      dock::DrawLabel(dl, dock::Font::kBody, ImVec2(min.x + 28.0f, min.y + 74.0f),
+                     dock::Col(t.text_dim, in), line);
+    } else {
+      paused_at_ = -1.0f;
     }
   }
 
  private:
+  float paused_at_ = -1.0f;
+
   // The dialog can't remove itself while it draws; do it from the UI thread's next turn.
   static void QueueRefresh() {
     if (g_refresh_queued || !g_ui_thread) {
@@ -181,7 +174,7 @@ std::unique_ptr<Overlay> g_overlay;
 
 // Creates the overlay when something needs showing and removes it when nothing does.
 void Refresh() {
-  const bool needed = REXCVAR_GET(show_fps) || g_paused.load() || !g_toast.text.empty();
+  const bool needed = REXCVAR_GET(show_fps) || g_paused.load();
   if (needed && !g_overlay && g_drawer) {
     g_overlay = std::make_unique<Overlay>(g_drawer);
   } else if (!needed && g_overlay) {
@@ -189,9 +182,8 @@ void Refresh() {
   }
 }
 
-void ShowToast(std::string text, std::chrono::milliseconds length) {
-  g_toast = Toast{std::move(text), length, {}};
-  Refresh();
+void ShowToast(std::string caption, std::string text, float seconds, bool reward = false) {
+  dock::ShowNotice({std::move(caption), std::move(text), seconds, reward});
 }
 
 std::string KeyName(const char* bind) {
@@ -278,7 +270,7 @@ void TakeScreenshot() {
   if (!presenter || !presenter->CaptureGuestOutput(image) || !image.width || !image.height) {
     g_capturing = false;
     REXLOG_WARN("[screenshot] no frame to capture");
-    ShowToast("Screenshot failed: no frame yet", std::chrono::milliseconds(2500));
+    ShowToast("Screenshot", "Nothing to capture yet", 2.5f);
     return;
   }
   std::error_code ec;
@@ -294,14 +286,24 @@ void TakeScreenshot() {
     }
     g_ui_thread([ok, name = path.filename().string()] {
       g_capturing = false;
-      ShowToast(ok ? "Screenshot saved: Documents\\nhl3on3\\screenshots\\" + name
-                   : std::string("Screenshot could not be saved"),
-                std::chrono::milliseconds(ok ? 3000 : 2500));
+      if (ok) {
+        ShowToast("Screenshot saved", "Documents\\nhl3on3\\screenshots\\" + name, 3.5f);
+      } else {
+        ShowToast("Screenshot", "Could not be saved", 3.0f);
+      }
     });
   }).detach();
 }
 
 }  // namespace
+
+void ShowNotice(std::string text, int seconds) {
+  ShowToast({}, std::move(text), float(seconds));
+}
+
+void ShowUnlockNotice(std::string caption, std::string text, int seconds) {
+  ShowToast(std::move(caption), std::move(text), float(seconds), /*reward=*/true);
+}
 
 void SetupOverlay(rex::ui::ImGuiDrawer* drawer,
                   std::function<void(std::function<void()>)> ui_thread) {
@@ -328,11 +330,13 @@ void ShowFirstRunHints() {
   }
   rex::cvar::SetFlagByName("hints_shown", "true");
   SaveConfigValue("hints_shown", "true");
-  ShowToast(fmt::format("{}  Achievements      {}  Frame rate      {}  Screenshot\n"
-                        "Video and quality: Help & Options > Settings > Visual Settings",
+  ShowToast("Shortcuts",
+            fmt::format("{{{}}} Achievements     {{{}}} Frame rate     {{{}}} Screenshot\n"
+                        "Video and quality: Help & Options \xE2\x80\xBA Settings \xE2\x80\xBA "
+                        "Visual Settings",
                         KeyName("bind_achievements"), KeyName("bind_fps"),
                         KeyName("bind_screenshot")),
-            std::chrono::milliseconds(12000));
+            12.0f);
 }
 
 void OnFocusChanged(bool focused) {

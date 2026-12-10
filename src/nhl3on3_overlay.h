@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 
 namespace rex {
 class Runtime;
@@ -26,6 +27,12 @@ void SetOverlayRuntime(rex::Runtime* runtime, const std::filesystem::path& user_
 
 // Shows the hints toast if this config has never shown it. UI thread.
 void ShowFirstRunHints();
+
+// Shows `text` as a toast for `seconds` (from any thread). {KEY} in the text draws a key cap.
+void ShowNotice(std::string text, int seconds = 6);
+
+// The same in the reward colour, with `caption` above it, for something the player earned.
+void ShowUnlockNotice(std::string caption, std::string text, int seconds = 8);
 
 // The game window gained or lost focus (UI thread).
 void OnFocusChanged(bool focused);
