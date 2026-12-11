@@ -114,7 +114,7 @@ Current rosters built into the game rather than installed as a mod.
 - ⬜ **Portraits** from openly licensed photos (credited). The neutral silhouette fallback is in.
 - 🟡 **Secret players:** Happy, KC and Toxie, each in a star's slot with no helmet, unlocked
   with a controller code or an achievement (wins aren't counted yet). Their own painted faces
-  are in, KC's mask is a hard shell on his head, and all three have painted portraits.
+  are in, KC's mask is a hard shell on his head, and all three have lineup portraits.
   Still to come: hair, then their gear (the tutu, the mop and the golf bag).
 
 ## Carried over from upstream
