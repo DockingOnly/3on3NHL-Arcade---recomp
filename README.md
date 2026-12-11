@@ -162,6 +162,24 @@ Every player in the lineup screens and the player switch list has a portrait. Wi
 - **Your portraits stay yours.** They only change your copy of the game: they are never packed
   or shared, and they don't change which roster you match with online.
 
+### Secret players
+
+Three secret players hide in the game: **Happy**, **KC** and **Toxie**. Each one unlocks with
+an achievement or a controller code entered in the menus. `roster/roster.json` has a hint for
+each one, and the answers if you'd rather not hunt.
+
+- **Unlocking.** A notice appears when one unlocks; restart the game to play as them. Unlocks
+  are saved in `nhl3on3.toml` (`unlocked_secrets`). An achievement you earned before unlocks
+  its player the next time the game starts.
+- **Where they play.** Each one takes a star's place on their team, with both the 2008-09 and
+  the 2026-27 rosters, and plays without a helmet.
+- **Turning them off.** Set `secret_players = false` in `nhl3on3.toml`.
+- **Online.** Unlocked secret players are part of your roster, so online you're matched with
+  players who have the same ones unlocked (or turned off).
+- **Making your own.** The `secret_players` notes in
+  [`tools/roster_mod.py`](tools/roster_mod.py) list the fields, and
+  `python tools/roster_mod.py check roster` checks them.
+
 ### Controllers
 
 <p align="center"><img src="docs/images/playstation-controls.jpg" alt="Loading screen with the PlayStation controller layout" width="820"></p>

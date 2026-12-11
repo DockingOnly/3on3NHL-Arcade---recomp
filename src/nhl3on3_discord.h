@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 namespace nhl3on3 {
@@ -13,5 +14,9 @@ void StartDiscordPresence();
 // A front-end trace line (nhl3on3_ui.cpp). The state manager's "OnStateActivated = X" lines
 // say whether the game is in the menus or a match.
 void OnFrontEndTrace(std::string_view text);
+
+// The front end's current state as the traces last said: "BootflowState", "MenuState",
+// "GameState" (a match), "LoginState", ...
+std::string FrontEndState();
 
 }  // namespace nhl3on3

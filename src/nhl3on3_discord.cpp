@@ -285,4 +285,10 @@ void OnFrontEndTrace(std::string_view text) {
   REXLOG_INFO("[discord] game state: {}", state);
 }
 
+std::string FrontEndState() {
+  Presence& presence = GetPresence();
+  std::lock_guard lock(presence.mutex);
+  return presence.state;
+}
+
 }  // namespace nhl3on3

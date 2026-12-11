@@ -39,6 +39,9 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_crash.cpp
     src/nhl3on3_overlay.cpp
     src/nhl3on3_discord.cpp
+    src/nhl3on3_helmets.cpp
+    src/nhl3on3_rw4.cpp
+    src/nhl3on3_secrets.cpp
     # --- Dock UI: the overlays' shared look (game-agnostic) ---
     src/dock/dock_ui.cpp
     src/dock/dock_toasts.cpp

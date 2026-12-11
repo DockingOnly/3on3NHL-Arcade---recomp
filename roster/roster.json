@@ -565,5 +565,74 @@
       "birth_date": "1995-12-30",
       "birthplace": "Moscow, RUS"
     }
+  ],
+  "secret_players": [
+    {
+      "id": "happy",
+      "first_name": "",
+      "last_name": "Happy",
+      "team": "BOS",
+      "position": "RW",
+      "type": "strong",
+      "jersey_number": 18,
+      "shoots": "right",
+      "headshot": "secrets/happy_portrait.png",
+      "face": "secrets/happy_face.png",
+      "hair": "secrets/happy_hair.png",
+      "head": "Alexander Frolov",
+      "helmet": false,
+      "swaps_with": "Brock Boeser",
+      "swaps_with_original": "Milan Lucic",
+      "unlock": {
+        "method": "achievement",
+        "value": "laserbeam"
+      },
+      "hint": "Score two goals with the Super Shot powerup in one game"
+    },
+    {
+      "id": "kc",
+      "first_name": "",
+      "last_name": "KC",
+      "team": "NYR",
+      "position": "LW",
+      "type": "fast",
+      "jersey_number": 2,
+      "shoots": "left",
+      "headshot": "secrets/kc_portrait.png",
+      "face": "secrets/kc_face.png",
+      "mask_shape": "secrets/kc_mask.png",
+      "hair": "secrets/kc_hair.png",
+      "head": "Vincent Lecavalier",
+      "helmet": false,
+      "swaps_with": "Leo Carlsson",
+      "swaps_with_original": "Sean Avery",
+      "unlock": {
+        "method": "achievement",
+        "value": "overandout"
+      },
+      "hint": "Hit a player over the boards"
+    },
+    {
+      "id": "toxie",
+      "first_name": "",
+      "last_name": "Toxie",
+      "team": "NJ",
+      "position": "C",
+      "type": "strong",
+      "jersey_number": 1,
+      "shoots": "left",
+      "headshot": "secrets/toxie_portrait.png",
+      "face": "secrets/toxie_face.png",
+      "hair": "secrets/toxie_hair.png",
+      "head": "Milan Lucic",
+      "helmet": false,
+      "swaps_with": "Matty Beniers",
+      "swaps_with_original": "Nikolai Antropov",
+      "unlock": {
+        "method": "code",
+        "value": "LB RB LB RB X Y X Y"
+      },
+      "hint": "Enter a code outside a match"
+    }
   ]
 }

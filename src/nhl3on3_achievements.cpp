@@ -13,6 +13,7 @@
 // from the title's own data (XDBF), so nothing here has to list them.
 
 #include "nhl3on3_achievements.h"
+#include "nhl3on3_secrets.h"
 
 #include <atomic>
 #include <cstdint>
@@ -182,6 +183,7 @@ void StartAchievements(const std::filesystem::path& user_data_root) {
   manager.RegisterUnlockCallback([](const rex::system::AchievementEvent& event) {
     REXLOG_INFO("[achievements] unlocked {} '{}' ({}G), saved", event.achievement.id,
                 event.achievement.label, event.achievement.gamerscore);
+    nhl3on3::OnAchievementUnlocked(event.achievement.label);  // secret players
   });
 }
 

@@ -1,0 +1,38 @@
+// RenderWare 4 (RW4, "RW4xb2") files from data0.big: the player face and hair textures, and
+// the helmet models. Used by the roster loader for the secret players (nhl3on3_roster.cpp);
+// tools/rw4_texture.py is the same texture code in Python.
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace nhl3on3::rw4 {
+
+// The texture in an RW4 texture file: DXT1, DXT3 or DXT5, with its mips. Returns false if
+// `file` holds no such texture.
+bool TextureSize(const std::vector<uint8_t>& file, int& width, int& height);
+
+// Replaces every level of the texture in `file` with `rgba` (width x height RGBA8, resized
+// to the texture's size if it differs); each mip is rebuilt from it. Throws
+// std::runtime_error if `file` holds no texture this can write.
+void EncodeTexture(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba, int width,
+                   int height);
+
+// Copies the pixel data (every level) of texture `from` into `to`, which keeps its own
+// header and name. Throws std::runtime_error unless both hold the same kind of texture.
+void CopyTexturePixels(const std::vector<uint8_t>& from, std::vector<uint8_t>& to);
+
+// A copy of an RW4 model with every index buffer cleared: it loads as before and draws
+// nothing. Throws std::runtime_error if the model has no index buffer.
+std::vector<uint8_t> BlankModel(const std::vector<uint8_t>& file);
+
+// Turns the face of a player head model (head_<id>.rx2) into a hard mask shell where `rgba`
+// (a mask shape over the face map's UVs, white = shell, width x height RGBA8) covers it: the
+// face is pushed onto a smooth surface just in front of it (keeping a fifth of its features
+// and a low nose ridge), its normals are rebuilt, the shell is bound to the head bone alone
+// and the inside of the mouth is hidden. Returns the vertices moved. Throws
+// std::runtime_error if `file` isn't a player head this understands.
+int MaskShell(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba, int width, int height);
+
+}  // namespace nhl3on3::rw4

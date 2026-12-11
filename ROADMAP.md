@@ -112,7 +112,10 @@ Current rosters built into the game rather than installed as a mod.
   wins over it, in your copy only (never packed, not part of the online roster id).
 - ⬜ **Current teams:** Winnipeg and Utah in place of Atlanta and Phoenix, plus Seattle and Vegas.
 - ⬜ **Portraits** from openly licensed photos (credited). The neutral silhouette fallback is in.
-- ⬜ **Secret players** unlocked with a controller code, an achievement or a number of wins.
+- 🟡 **Secret players:** Happy, KC and Toxie, each in a star's slot with no helmet, unlocked
+  with a controller code or an achievement (wins aren't counted yet). Their own painted faces
+  are in, and KC's mask is a hard shell on his head. Still to come: hair, portraits, then
+  their gear (the tutu, the mop and the golf bag).
 
 ## Carried over from upstream
 

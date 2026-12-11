@@ -5,8 +5,16 @@
 // and players with neither get roster/headshots/_silhouette.png. Uncompressed portraits
 // (unpacked size 0); a RefPack blob larger than its payload crashes the
 // switch list.
+//
+// Secret players (roster.json "secret_players", both roster editions): once unlocked
+// (unlocked_secrets, written by nhl3on3_secrets.cpp) each takes the slot of the player it
+// swaps with, with its own portrait, face and hair textures (PNGs in roster/, encoded into
+// the slot's own RW4 textures), optionally another star's head and hair shapes, and
+// optionally no helmet (blank helmet, chinstrap and visor models made here from the
+// player's own data0.big; nhl3on3_helmets.cpp picks them).
 
 #include "nhl3on3_roster.h"
+#include "nhl3on3_rw4.h"
 #include "nhl3on3_settings.h"
 
 #include <algorithm>
@@ -24,6 +32,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -45,6 +54,12 @@ REXCVAR_DEFINE_STRING(roster_edition, "original", "NHL3on3/General",
 // that here, so a later choice of 2026-27 in the menu stays.
 REXCVAR_DEFINE_BOOL(roster_original_default, false, "NHL3on3/General",
                     "Set once the 2008-09 rosters became this config's default (1.2.5)");
+REXCVAR_DEFINE_BOOL(secret_players, true, "NHL3on3/General",
+                    "Secret players: unlocked ones take the slot of the player they swap with "
+                    "(roster/roster.json); applied at startup");
+REXCVAR_DEFINE_STRING(unlocked_secrets, "", "NHL3on3/General",
+                      "Secret players unlocked on this PC (their ids, comma separated); written "
+                      "by the game");
 
 namespace nhl3on3 {
 namespace {
@@ -97,6 +112,34 @@ struct Player {
   std::string first, last, team, position, type, headshot, replaces, shoots, birth, place;
   int number = 0;
 };
+
+struct Secret {
+  Player player;  // first name may be empty
+  std::string id;
+  std::string swaps_with;           // a player in "players" (2026-27 rosters)
+  std::string swaps_with_original;  // an arcade star (2008-09 rosters)
+  std::string method, value, hint;  // unlock: code / achievement / wins
+  std::string face, hair;           // PNGs in roster/: face (1024x1024) and hair (256x256) maps
+  std::string mask_shape;           // PNG in roster/: where a painted mask makes the face a hard shell
+  std::string head;                 // arcade star whose head and hair shapes it uses
+  bool helmet = true;
+};
+
+std::vector<SecretPlayer> g_secret_players;
+std::vector<std::string> g_no_helmet_names;
+
+// Helmet, chinstrap and visor models, style 0 (every player) and the blank style 1 copy.
+constexpr int kLods[] = {0, 2, 3};
+std::string HelmetModel(int style, int lod) {
+  return "rendering/helmet_common/helmet_0_0_" + std::to_string(style) + "_" + std::to_string(lod) + ".rx2";
+}
+std::string ChinstrapModel(int style, int lod) {
+  return "rendering/helmet_common/chinstrap_0_0_" + std::to_string(style) + "_0_" + std::to_string(lod) +
+         ".rx2";
+}
+std::string VisorModel(int style, int lod) {
+  return "rendering/visor/visor_0_0_" + std::to_string(style) + "_0_" + std::to_string(lod) + ".rx2";
+}
 
 struct Image {
   int width = 0, height = 0;
@@ -940,54 +983,128 @@ struct Json {
   }
 };
 
-std::vector<Player> ParseRoster(const std::string& text) {
+// Calls field(json, key) for each key of each object in the top-level list `name`; the
+// callback reads the value (json.Skip() if it doesn't want it). Returns false if there is
+// no such list.
+template <typename Field, typename Done>
+bool ParseObjects(const std::string& text, const std::string& name, Field field, Done done) {
   Json json{text, 0};
-  const auto at = text.find("\"players\"");
-  if (at == std::string::npos) Fail("roster.json has no players");
-  json.i = at + 9;
-  if (json.Peek() != ':') Fail("roster.json: expected players");
+  const std::string quoted = "\"" + name + "\"";
+  const auto at = text.find(quoted);
+  if (at == std::string::npos) return false;
+  json.i = at + quoted.size();
+  if (json.Peek() != ':') Fail("roster.json: expected " + name);
   ++json.i;
-  if (json.Peek() != '[') Fail("roster.json: players is not a list");
+  if (json.Peek() != '[') Fail("roster.json: " + name + " is not a list");
   ++json.i;
-  std::vector<Player> players;
   while (json.Peek() && json.Peek() != ']') {
-    if (json.Peek() != '{') Fail("roster.json: expected a player");
+    if (json.Peek() != '{') Fail("roster.json: expected an entry in " + name);
     ++json.i;
-    Player player;
     while (json.Peek() && json.Peek() != '}') {
       const std::string key = json.String();
       if (json.Peek() != ':') Fail("roster.json: expected ':'");
       ++json.i;
-      auto take_str = [&](std::string& dest) {
-        if (json.Peek() == 'n') json.Skip();
-        else dest = json.String();
-      };
-      if (key == "first_name") take_str(player.first);
-      else if (key == "last_name") take_str(player.last);
-      else if (key == "team") take_str(player.team);
-      else if (key == "position") take_str(player.position);
-      else if (key == "type") take_str(player.type);
-      else if (key == "headshot") take_str(player.headshot);
-      else if (key == "replaces") take_str(player.replaces);
-      else if (key == "shoots") take_str(player.shoots);
-      else if (key == "birth_date") take_str(player.birth);
-      else if (key == "birthplace") take_str(player.place);
-      else if (key == "jersey_number") {
-        json.SkipWs();
-        player.number = std::stoi(text.substr(json.i));
-        json.Skip();
-      } else {
-        json.Skip();
-      }
+      field(json, key);
       json.SkipWs();
-      if (json.text[json.i] == ',') ++json.i;
+      if (json.i < json.text.size() && json.text[json.i] == ',') ++json.i;
     }
     if (json.Peek() == '}') ++json.i;
-    players.push_back(std::move(player));
+    done();
     json.SkipWs();
     if (json.i < json.text.size() && json.text[json.i] == ',') ++json.i;
   }
+  return true;
+}
+
+// A string, a number or true/false/null as text (null as "").
+std::string Scalar(Json& json) {
+  if (json.Peek() == '"') return json.String();
+  const size_t from = json.i;
+  json.Skip();
+  const std::string token = Trim(json.text.substr(from, json.i - from));
+  return token == "null" ? std::string() : token;
+}
+
+// The fields players and secret players share. False if `key` isn't one of them.
+bool PlayerField(Json& json, const std::string& key, Player& player) {
+  auto take = [&](std::string& dest) { dest = Scalar(json); };
+  if (key == "first_name") take(player.first);
+  else if (key == "last_name") take(player.last);
+  else if (key == "team") take(player.team);
+  else if (key == "position") take(player.position);
+  else if (key == "type") take(player.type);
+  else if (key == "headshot") take(player.headshot);
+  else if (key == "replaces") take(player.replaces);
+  else if (key == "shoots") take(player.shoots);
+  else if (key == "birth_date") take(player.birth);
+  else if (key == "birthplace") take(player.place);
+  else if (key == "jersey_number") {
+    const std::string number = Scalar(json);
+    try {
+      player.number = number.empty() ? 0 : std::stoi(number);
+    } catch (...) {
+      Fail("roster.json: jersey_number " + number + " is not a number");
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
+std::vector<Player> ParseRoster(const std::string& text) {
+  std::vector<Player> players;
+  Player player;
+  const bool found = ParseObjects(
+      text, "players",
+      [&](Json& json, const std::string& key) {
+        if (!PlayerField(json, key, player)) json.Skip();
+      },
+      [&] {
+        players.push_back(std::move(player));
+        player = Player{};
+      });
+  if (!found) Fail("roster.json has no players");
   return players;
+}
+
+std::vector<Secret> ParseSecrets(const std::string& text) {
+  std::vector<Secret> secrets;
+  Secret secret;
+  ParseObjects(
+      text, "secret_players",
+      [&](Json& json, const std::string& key) {
+        if (PlayerField(json, key, secret.player)) return;
+        if (key == "id") secret.id = Scalar(json);
+        else if (key == "swaps_with") secret.swaps_with = Scalar(json);
+        else if (key == "swaps_with_original") secret.swaps_with_original = Scalar(json);
+        else if (key == "hint") secret.hint = Scalar(json);
+        else if (key == "face") secret.face = Scalar(json);
+        else if (key == "hair") secret.hair = Scalar(json);
+        else if (key == "mask_shape") secret.mask_shape = Scalar(json);
+        else if (key == "head") secret.head = Scalar(json);
+        else if (key == "helmet") secret.helmet = Scalar(json) != "false";
+        else if (key == "unlock" && json.Peek() == '{') {
+          ++json.i;
+          while (json.Peek() && json.Peek() != '}') {
+            const std::string name = json.String();
+            if (json.Peek() != ':') Fail("roster.json: expected ':'");
+            ++json.i;
+            if (name == "method") secret.method = Lower(Scalar(json));
+            else if (name == "value") secret.value = Scalar(json);
+            else json.Skip();
+            json.SkipWs();
+            if (json.i < json.text.size() && json.text[json.i] == ',') ++json.i;
+          }
+          if (json.Peek() == '}') ++json.i;
+        } else {
+          json.Skip();
+        }
+      },
+      [&] {
+        secrets.push_back(std::move(secret));
+        secret = Secret{};
+      });
+  return secrets;
 }
 
 int IndexOf(const char* const* list, size_t n, const std::string& value) {
@@ -1052,10 +1169,67 @@ fs::path HeadshotPath(const fs::path& roster_dir, const std::string& headshot) {
   return user.empty() ? ShippedHeadshot(roster_dir, headshot) : user;
 }
 
+std::string Upper(std::string_view text) {
+  std::string out(text);
+  for (char& c : out) {
+    if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+  }
+  return out;
+}
+
+std::string DisplayName(const Player& player) { return Trim(player.first + " " + player.last); }
+
+// Why a secret player can't be used ("" if it can).
+std::string SecretProblem(const Secret& secret) {
+  const Player& p = secret.player;
+  if (secret.id.size() < 2 || secret.id.size() > 24 ||
+      !std::all_of(secret.id.begin(), secret.id.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+      })) {
+    return "id must be 2-24 lowercase letters, digits or _";
+  }
+  if (p.last.empty()) return "no last_name";
+  if (IndexOf(kTeams, std::size(kTeams), p.team) < 0) return "unknown team " + p.team;
+  if (IndexOf(kPositions, std::size(kPositions), p.position) < 0) return "unknown position " + p.position;
+  if (p.position != "G" && p.type != "all_around" && p.type != "fast" && p.type != "strong") {
+    return "type must be all_around, fast or strong";
+  }
+  if (p.number < 0 || p.number > 99) return "jersey_number must be 0-99";
+  if (secret.method != "code" && secret.method != "achievement" && secret.method != "wins") {
+    return "unlock method must be code, achievement or wins";
+  }
+  return "";
+}
+
+fs::path SecretFile(const fs::path& roster_dir, const std::string& name) {
+  return name.empty() ? fs::path() : roster_dir / name;
+}
+
+// The files secret players bring, for the apply fingerprint and the online id (shipped:
+// the shipped portrait, not the player's own).
+std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>& secrets, bool shipped) {
+  auto crc_of = [](const fs::path& path) -> std::string {
+    if (path.empty()) return "-";
+    const auto file = ReadFile(path);
+    return file ? std::to_string(Crc32Mpeg2(file->data(), file->size())) : "-";
+  };
+  // Bump when the way secret heads are built changes, so a game already set up builds
+  // them again (2: mask shells).
+  std::string out = secrets.empty() ? "" : "secret-heads 2\n";
+  for (const auto& secret : secrets) {
+    const fs::path shot = shipped ? ShippedHeadshot(roster_dir, secret.player.headshot)
+                                  : HeadshotPath(roster_dir, secret.player.headshot);
+    out += "secret " + secret.id + " " + crc_of(shot) + " " + crc_of(SecretFile(roster_dir, secret.face)) +
+           " " + crc_of(SecretFile(roster_dir, secret.hair)) + " " +
+           crc_of(secret.mask_shape.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_shape)) + "\n";
+  }
+  return out;
+}
+
 // Content-only fingerprint so the same zip matches on every machine. The UI
 // marker is included for the on-disk apply state (portraits sit on top of it).
 std::string Fingerprint(const fs::path& roster_path, const std::vector<Player>& players,
-                        const std::string& marker) {
+                        const std::vector<Secret>& secrets, bool current, const std::string& marker) {
   std::string out = marker;
   out.push_back('\n');
   out += "version=";
@@ -1072,18 +1246,20 @@ std::string Fingerprint(const fs::path& roster_path, const std::vector<Player>& 
   }
   const auto json = ReadFile(roster_path);
   out += std::to_string(json ? Crc32Mpeg2(json->data(), json->size()) : 0);
+  if (!current) out += "\nedition=original";
+  if (!secrets.empty()) out += "\n" + SecretsDigest(roster_path.parent_path(), secrets, false);
   return out;
 }
 
 // Online id ignores the UI marker so the same roster pack matches across port
 // builds. "stock" when nothing custom is present.
 std::string OnlineIdFrom(const fs::path& roster_path, const std::vector<Player>& players,
-                         bool applied) {
-  if (!applied) return "stock";
+                         bool applied, const std::vector<Secret>& secrets) {
+  if (!applied && secrets.empty()) return "stock";
   std::string out = "version=";
   out += ReadVersion(roster_path.parent_path());
   out.push_back('\n');
-  for (const auto& player : players) {
+  for (const auto& player : applied ? players : std::vector<Player>{}) {
     const fs::path path = ShippedHeadshot(roster_path.parent_path(), player.headshot);
     if (path.empty()) {
       // A personal portrait doesn't change the match, but with no shipped portrait or
@@ -1101,17 +1277,27 @@ std::string OnlineIdFrom(const fs::path& roster_path, const std::vector<Player>&
   }
   const auto json = ReadFile(roster_path);
   out += std::to_string(json ? Crc32Mpeg2(json->data(), json->size()) : 0);
+  if (!secrets.empty()) {
+    // Unchanged ids for rosters without secret players.
+    out += applied ? "\n" : "\nedition=original\n";
+    out += SecretsDigest(roster_path.parent_path(), secrets, true);
+  }
   char hex[9];
   std::snprintf(hex, sizeof(hex), "%08x", Crc32Mpeg2(reinterpret_cast<const uint8_t*>(out.data()),
                                                      out.size()));
   return hex;
 }
 
-void Apply(const fs::path& game_dir, const fs::path& roster_path) {
-  const auto json_bytes = ReadFile(roster_path);
-  if (!json_bytes) Fail("could not read " + roster_path.string());
-  const std::string json(json_bytes->begin(), json_bytes->end());
-  auto roster = ParseRoster(json);
+std::string HeadModel(int64_t id) { return "rendering/player/head_" + std::to_string(id) + ".rx2"; }
+std::string HairModel(int64_t id) { return "rendering/player/hair_" + std::to_string(id) + "_0_0_0.rx2"; }
+std::string FaceMap(int64_t id) { return "rendering/player/head_" + std::to_string(id) + "_0_0_0_cm.rx2"; }
+std::string HairMap(int64_t id) { return "rendering/player/hair_" + std::to_string(id) + "_cm.rx2"; }
+
+// Writes the roster (current: roster.json's players; original: none) and the given
+// secret players into the game files. `secrets` are unlocked and valid; the ids of those
+// that found their slot go in `applied_secrets`.
+void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vector<Player>& roster,
+           const std::vector<Secret>& secrets, bool current, std::set<std::string>& applied_secrets) {
   for (size_t i = 0; i < roster.size(); ++i) {
     const auto& player = roster[i];
     const std::string who = "player " + std::to_string(i + 1) + " (" + player.first + " " + player.last + ")";
@@ -1127,17 +1313,19 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
     if (player.number < 0 || player.number > 99) Fail(who + ": jersey_number must be 0-99");
   }
 
+  const fs::path roster_dir = roster_path.parent_path();
   const auto marker_bytes = ReadFile(game_dir / kMarkerName);
   const std::string marker = marker_bytes ? Trim(std::string(marker_bytes->begin(), marker_bytes->end())) : "";
   if (marker.empty()) Fail("front-end mod marker is missing");
-  const std::string fingerprint = Fingerprint(roster_path, roster, marker);
+  const std::string fingerprint = Fingerprint(roster_path, roster, secrets, current, marker);
   // Already applied: still publish the online id (content hash, no UI marker).
   auto set_online = [&](bool applied) {
-    g_online_id = OnlineIdFrom(roster_path, roster, applied);
+    g_online_id = OnlineIdFrom(roster_path, roster, applied, secrets);
   };
   if (const auto applied = ReadFile(game_dir / kStateName);
       applied && std::string(applied->begin(), applied->end()) == fingerprint) {
-    set_online(true);
+    set_online(current);
+    for (const auto& secret : secrets) applied_secrets.insert(secret.id);
     return;
   }
 
@@ -1172,10 +1360,15 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
 
   Database db(std::move(*db_bytes));
   Players players(db);
+  // The arcade stars' heads (face ids) by their 2008-09 names, before anyone takes their slot.
+  std::map<std::string, int64_t> star_faces;
+  for (size_t r = 0; r < players.rows_.size(); ++r) {
+    if (stars.contains(players.Num(r, kId))) star_faces.emplace(Norm(players.Name(r)), players.Num(r, kFace));
+  }
   std::vector<Player> ready;
   std::vector<std::string> skipped;
   for (const auto& player : roster) {
-    const fs::path shot = HeadshotPath(roster_path.parent_path(), player.headshot);
+    const fs::path shot = HeadshotPath(roster_dir, player.headshot);
     const auto existing = players.Find(player.first, player.last);
     if (fs::is_regular_file(shot, ec) ||
         (existing && stars.contains(players.Num(*existing, kId)))) {
@@ -1184,13 +1377,13 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
       skipped.push_back(player.first + " " + player.last);
     }
   }
-  if (ready.empty()) {
+  if (current && ready.empty()) {
     g_online_id = "stock";
     REXLOG_INFO("[roster] {} has no headshots in {} yet", roster_path.string(),
-                (roster_path.parent_path() / "headshots").string());
+                (roster_dir / "headshots").string());
     return;
   }
-  set_online(true);
+  set_online(current);
 
   std::set<std::string> keep;
   for (const char* name : kKeep) keep.insert(Norm(name));
@@ -1228,46 +1421,11 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
     bool own_slot = false;  // an original star keeping their own slot (and portrait)
   };
   std::vector<Applied> applied;
-  for (const auto& player : ready) {
+  // Puts `player` in the star slot `row`: name, team, number, the type's ratings and build.
+  auto write_row = [&](size_t row, const Player& player) {
     const int team = IndexOf(kTeams, std::size(kTeams), player.team);
     const int position = IndexOf(kPositions, std::size(kPositions), player.position);
-    const std::string name = player.first + " " + player.last;
-    const auto existing = players.Find(player.first, player.last);
-    size_t row = 0;
-    bool own_slot = false;
-    if (!player.replaces.empty()) {
-      auto found = find_star(player.replaces);
-      if (!found) Fail(name + " replaces " + player.replaces + ", who is not an arcade star");
-      row = *found;
-      REXLOG_INFO("[roster] {} replaces {} (id {})", name, player.replaces, players.Num(row, kId));
-    } else if (existing && stars.contains(players.Num(*existing, kId))) {
-      row = *existing;
-      own_slot = true;
-      REXLOG_INFO("[roster] {} keeps arcade id {}", name, players.Num(row, kId));
-    } else {
-      const char group = GroupOf(position);
-      auto it = std::find_if(claimable.begin(), claimable.end(), [&](size_t candidate) {
-        return GroupOf(int(players.Num(candidate, kPos))) == group;
-      });
-      if (it == claimable.end()) {
-        REXLOG_WARN("[roster] {} skipped: no arcade {} slot left (the game has 32 forward, 6 "
-                    "defense and 5 goalie star slots)",
-                    name, player.position);
-        continue;
-      }
-      row = *it;
-      claimable.erase(it);
-      REXLOG_INFO("[roster] {} takes arcade slot of {} (id {})", name, players.Name(row),
-                  players.Num(row, kId));
-      if (existing && *existing != row) {
-        const std::string disp_first = players.Str(row, kFirst), disp_last = players.Str(row, kLast);
-        players.SetStr(*existing, kFirst, disp_first);
-        players.SetStr(*existing, kLast, disp_last);
-        players.SetNum(*existing, kTeam, 0);
-        players.SetNum(*existing, kNhl, 0);
-        protected_keys.insert(players.Num(*existing, kKey));
-      }
-    }
+    const std::string name = DisplayName(player);
     protected_keys.insert(players.Num(row, kKey));
     // Always take the JSON type's ratings and build, including players who
     // were already arcade stars (Forsberg, Selanne, …).
@@ -1314,11 +1472,206 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
       players.SetNum(row, kDay, std::stoi(player.birth.substr(8, 2)));
     }
     if (!player.place.empty()) players.SetStr(row, kBirthplace, player.place);
+  };
+
+  for (const auto& player : current ? ready : std::vector<Player>{}) {
+    const int position = IndexOf(kPositions, std::size(kPositions), player.position);
+    const std::string name = player.first + " " + player.last;
+    const auto existing = players.Find(player.first, player.last);
+    size_t row = 0;
+    bool own_slot = false;
+    if (!player.replaces.empty()) {
+      auto found = find_star(player.replaces);
+      if (!found) Fail(name + " replaces " + player.replaces + ", who is not an arcade star");
+      row = *found;
+      REXLOG_INFO("[roster] {} replaces {} (id {})", name, player.replaces, players.Num(row, kId));
+    } else if (existing && stars.contains(players.Num(*existing, kId))) {
+      row = *existing;
+      own_slot = true;
+      REXLOG_INFO("[roster] {} keeps arcade id {}", name, players.Num(row, kId));
+    } else {
+      const char group = GroupOf(position);
+      auto it = std::find_if(claimable.begin(), claimable.end(), [&](size_t candidate) {
+        return GroupOf(int(players.Num(candidate, kPos))) == group;
+      });
+      if (it == claimable.end()) {
+        REXLOG_WARN("[roster] {} skipped: no arcade {} slot left (the game has 32 forward, 6 "
+                    "defense and 5 goalie star slots)",
+                    name, player.position);
+        continue;
+      }
+      row = *it;
+      claimable.erase(it);
+      REXLOG_INFO("[roster] {} takes arcade slot of {} (id {})", name, players.Name(row),
+                  players.Num(row, kId));
+      if (existing && *existing != row) {
+        const std::string disp_first = players.Str(row, kFirst), disp_last = players.Str(row, kLast);
+        players.SetStr(*existing, kFirst, disp_first);
+        players.SetStr(*existing, kLast, disp_last);
+        players.SetNum(*existing, kTeam, 0);
+        players.SetNum(*existing, kNhl, 0);
+        protected_keys.insert(players.Num(*existing, kKey));
+      }
+    }
+    write_row(row, player);
     applied.push_back({player, row, own_slot});
   }
 
+  // Secret players: each takes the slot of the player it swaps with.
+  struct SecretSlot {
+    const Secret* secret;
+    size_t row;
+    int64_t slot_id, head_id;
+  };
+  std::vector<SecretSlot> secret_slots;
+  std::set<size_t> secret_rows;
+  for (const auto& secret : secrets) {
+    const std::string name = DisplayName(secret.player);
+    const std::string& target = current ? secret.swaps_with : secret.swaps_with_original;
+    std::optional<size_t> row;
+    if (target.empty()) {
+      REXLOG_WARN("[roster] secret {} has no {} for the {} rosters; not used", name,
+                  current ? "swaps_with" : "swaps_with_original", current ? "2026-27" : "2008-09");
+      continue;
+    }
+    if (current) {
+      auto it = std::find_if(applied.begin(), applied.end(), [&](const Applied& item) {
+        return Norm(DisplayName(item.player)) == Norm(target);
+      });
+      if (it != applied.end()) {
+        row = it->row;
+        applied.erase(it);  // the secret's portrait replaces theirs
+      }
+    } else {
+      row = find_star(target);
+    }
+    if (!row) {
+      REXLOG_WARN("[roster] secret {}: {} is not {}; not used", name, target,
+                  current ? "a player on this roster" : "an arcade star");
+      continue;
+    }
+    if (!secret_rows.insert(*row).second) {
+      REXLOG_WARN("[roster] secret {}: another secret player already took {}'s slot", name, target);
+      continue;
+    }
+    const int64_t slot_id = players.Num(*row, kId);
+    // The head the slot's player had (some stars share a generic head, 10005 and others).
+    int64_t head_id = players.Num(*row, kFace);
+    if (!secret.head.empty()) {
+      if (std::all_of(secret.head.begin(), secret.head.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        head_id = std::stoll(secret.head);
+      } else if (auto it = star_faces.find(Norm(secret.head)); it != star_faces.end()) {
+        head_id = it->second;
+      } else {
+        REXLOG_WARN("[roster] secret {}: head {} is not an arcade star; keeping {}'s head", name,
+                    secret.head, target);
+      }
+    }
+    REXLOG_INFO("[roster] secret {} takes {}'s slot (id {}, head {})", name, target, slot_id, head_id);
+    write_row(*row, secret.player);
+    applied.push_back({secret.player, *row, false});
+    secret_slots.push_back({&secret, *row, slot_id, head_id});
+    applied_secrets.insert(secret.id);
+  }
+
+  // Their heads, under the slot's own id (the game loads head_<face id>; write_row set the
+  // face id to the slot's): the chosen head's shapes and textures, read before any of them
+  // is changed, then the secret's own face and hair textures. A slot whose star used a
+  // shared head has no files of its own yet; they're added.
+  struct HeadFiles {
+    std::optional<Bytes> head, hair, face_map, hair_map;
+  };
+  auto read_if = [&](const std::string& name) -> std::optional<Bytes> {
+    if (!archive.Contains(name)) return std::nullopt;
+    return archive.Read(name);
+  };
+  std::vector<HeadFiles> sources(secret_slots.size());
+  for (size_t i = 0; i < secret_slots.size(); ++i) {
+    const auto& slot = secret_slots[i];
+    if (slot.head_id == slot.slot_id) continue;
+    sources[i] = {read_if(HeadModel(slot.head_id)), read_if(HairModel(slot.head_id)),
+                  read_if(FaceMap(slot.head_id)), read_if(HairMap(slot.head_id))};
+  }
+  bool blank_helmets = false;
+  bool heads_failed = false;  // a secret's head wasn't built: try again at the next start
+  for (size_t i = 0; i < secret_slots.size(); ++i) {
+    const auto& slot = secret_slots[i];
+    const Secret& secret = *slot.secret;
+    const std::string name = DisplayName(secret.player);
+    blank_helmets |= !secret.helmet;
+    try {
+      if (slot.head_id != slot.slot_id) {
+        const HeadFiles& src = sources[i];
+        if (src.head) archive.Put(HeadModel(slot.slot_id), *src.head);
+        if (src.hair) {
+          archive.Put(HairModel(slot.slot_id), *src.hair);
+        } else if (archive.Contains(HairModel(slot.slot_id))) {
+          // That head has no hair model: none for this one either.
+          archive.Put(HairModel(slot.slot_id), rw4::BlankModel(archive.Read(HairModel(slot.slot_id))));
+        }
+        for (const auto& [map, map_name] : {std::pair{&src.face_map, FaceMap(slot.slot_id)},
+                                           std::pair{&src.hair_map, HairMap(slot.slot_id)}}) {
+          if (!*map) continue;
+          if (archive.Contains(map_name)) {
+            // Keep the slot's own texture file (and the name inside it); take the pixels.
+            Bytes own = archive.Read(map_name);
+            rw4::CopyTexturePixels(**map, own);
+            archive.Put(map_name, std::move(own));
+          } else {
+            archive.Put(map_name, **map);
+          }
+        }
+      }
+      if (!secret.mask_shape.empty()) {
+        // A painted mask: the face under it becomes a hard shell in the head model.
+        const fs::path path = SecretFile(roster_dir, secret.mask_shape);
+        if (!fs::is_regular_file(path, ec)) {
+          REXLOG_INFO("[roster]   secret {}: no mask shape yet ({})", name, path.string());
+        } else if (!archive.Contains(HeadModel(slot.slot_id))) {
+          REXLOG_WARN("[roster]   secret {}: no head model for its mask", name);
+        } else {
+          const Image shape = ReadPng(path);
+          Bytes model = archive.Read(HeadModel(slot.slot_id));
+          const int moved = rw4::MaskShell(model, shape.rgba, shape.width, shape.height);
+          archive.Put(HeadModel(slot.slot_id), std::move(model));
+          REXLOG_INFO("[roster]   secret {}: mask shell from {} ({} vertices)", name, path.string(), moved);
+        }
+      }
+      for (const auto& [png, map_name, what] :
+           {std::tuple{secret.face, FaceMap(slot.slot_id), "face"}, std::tuple{secret.hair, HairMap(slot.slot_id), "hair"}}) {
+        if (png.empty()) continue;
+        const fs::path path = SecretFile(roster_dir, png);
+        if (!fs::is_regular_file(path, ec)) {
+          REXLOG_INFO("[roster]   secret {}: no {} texture yet ({})", name, what, path.string());
+          continue;
+        }
+        if (!archive.Contains(map_name)) {
+          REXLOG_WARN("[roster]   secret {}: its head has no {} texture to paint ({})", name, what, map_name);
+          continue;
+        }
+        const Image image = ReadPng(path);
+        Bytes map = archive.Read(map_name);
+        rw4::EncodeTexture(map, image.rgba, image.width, image.height);
+        archive.Put(map_name, std::move(map));
+        REXLOG_INFO("[roster]   secret {}: {} texture from {}", name, what, path.string());
+      }
+    } catch (const std::exception& error) {
+      REXLOG_WARN("[roster]   secret {}: head not changed: {}", name, error.what());
+      heads_failed = true;
+    }
+  }
+  // Players without a helmet get style 1: the style 0 models with nothing to draw.
+  if (blank_helmets) {
+    for (const int lod : kLods) {
+      using ModelName = std::string (*)(int, int);
+      for (const ModelName model : {ModelName(HelmetModel), ModelName(ChinstrapModel), ModelName(VisorModel)}) {
+        if (archive.Contains(model(0, lod))) archive.Put(model(1, lod), rw4::BlankModel(archive.Read(model(0, lod))));
+      }
+    }
+  }
+
   for (const auto& item : applied) {
-    const fs::path shot = HeadshotPath(roster_path.parent_path(), item.player.headshot);
+    const fs::path shot = HeadshotPath(roster_dir, item.player.headshot);
     if (shot.empty()) continue;
     // Original stars keep their own portrait rather than the silhouette.
     if (item.own_slot && IsSilhouette(shot)) continue;
@@ -1358,8 +1711,12 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path) {
   if (!ec) fs::rename(big_tmp, big_path, ec);
   if (!ec) fs::rename(bh_tmp, bh_path, ec);
   if (ec) Fail("could not replace the roster files");
-  WriteFile(game_dir / kStateName, reinterpret_cast<const uint8_t*>(fingerprint.data()), fingerprint.size());
-  REXLOG_INFO("[roster] applied {} players from {}", applied.size(), roster_path.string());
+  // A head that failed to build is saved with the rest (the players still play), but the
+  // state then doesn't match the fingerprint, so the next start builds everything again.
+  const std::string state_out = heads_failed ? fingerprint + "\nincomplete: a secret player's head failed\n" : fingerprint;
+  WriteFile(game_dir / kStateName, reinterpret_cast<const uint8_t*>(state_out.data()), state_out.size());
+  REXLOG_INFO("[roster] applied {} players and {} secret players from {}{}", applied.size() - secret_slots.size(),
+              secret_slots.size(), roster_path.string(), heads_failed ? " (a head failed: retried next start)" : "");
 }
 
 // Puts the game's own rosters back: the untouched database, and the archive as the
@@ -1403,6 +1760,8 @@ void RestoreOriginal(const fs::path& game_dir) {
 
 void ApplyRoster(const fs::path& game_dir) {
   g_online_id = "stock";
+  g_secret_players.clear();
+  g_no_helmet_names.clear();
   std::error_code ec;
   if (game_dir.empty() || !fs::is_regular_file(game_dir / "data0.big", ec)) return;
   if (!REXCVAR_GET(roster_original_default)) {
@@ -1415,37 +1774,102 @@ void ApplyRoster(const fs::path& game_dir) {
     SaveConfigValue("roster_original_default", "true");
   }
   const std::string edition = Lower(REXCVAR_GET(roster_edition));
-  if (edition == "original") {
-    try {
-      RestoreOriginal(game_dir);
-    } catch (const std::exception& error) {
-      REXLOG_ERROR("[roster] original rosters not restored: {}", error.what());
-    }
-    return;
-  }
-  if (edition != "current") {
+  if (edition != "current" && edition != "original") {
     REXLOG_WARN("[roster] roster_edition = \"{}\" is not current or original; using original",
                 edition);
-    try {
-      RestoreOriginal(game_dir);
-    } catch (const std::exception& error) {
-      REXLOG_ERROR("[roster] original rosters not restored: {}", error.what());
+  }
+  const bool current = edition == "current";
+
+  // roster.json: the 2026-27 players (current only) and the secret players (both).
+  const fs::path roster = FindRosterJson();
+  std::string json;
+  if (!roster.empty()) {
+    if (const auto bytes = ReadFile(roster)) json.assign(bytes->begin(), bytes->end());
+  }
+  std::vector<Secret> secrets;
+  try {
+    secrets = ParseSecrets(json);
+  } catch (const std::exception& error) {
+    REXLOG_ERROR("[roster] secret players not read: {}", error.what());
+  }
+  std::set<std::string> unlocked;
+  {
+    const std::string list = REXCVAR_GET(unlocked_secrets);
+    size_t pos = 0;
+    while (pos <= list.size()) {
+      size_t end = list.find(',', pos);
+      if (end == std::string::npos) end = list.size();
+      if (const std::string id = Trim(list.substr(pos, end - pos)); !id.empty()) unlocked.insert(id);
+      pos = end + 1;
     }
+  }
+  std::vector<Secret> active;
+  for (const auto& secret : secrets) {
+    const std::string problem = SecretProblem(secret);
+    if (!problem.empty()) {
+      REXLOG_ERROR("[roster] secret player {} ({}): {}", DisplayName(secret.player), secret.id, problem);
+      continue;
+    }
+    g_secret_players.push_back({secret.id, DisplayName(secret.player), secret.method, secret.value,
+                                secret.hint, false});
+    if (REXCVAR_GET(secret_players) && unlocked.contains(secret.id)) active.push_back(secret);
+  }
+  if (!secrets.empty()) {
+    REXLOG_INFO("[roster] {} secret players, {} unlocked{}", g_secret_players.size(), active.size(),
+                REXCVAR_GET(secret_players) ? "" : " (secret_players is off)");
+  }
+
+  std::set<std::string> applied_secrets;
+  auto publish_secrets = [&] {
+    for (auto& info : g_secret_players) info.applied = applied_secrets.contains(info.id);
+    for (const auto& secret : active) {
+      if (!secret.helmet && applied_secrets.contains(secret.id)) {
+        g_no_helmet_names.push_back(Upper(secret.player.last));
+      }
+    }
+  };
+
+  if (!current) {
+    try {
+      if (active.empty() || roster.empty()) {
+        RestoreOriginal(game_dir);
+      } else {
+        Apply(game_dir, roster, {}, active, false, applied_secrets);
+      }
+    } catch (const std::exception& error) {
+      g_online_id = "stock";
+      applied_secrets.clear();
+      REXLOG_ERROR("[roster] 2008-09 rosters: {}", error.what());
+      if (!active.empty()) {
+        try {
+          RestoreOriginal(game_dir);
+        } catch (const std::exception& restore_error) {
+          REXLOG_ERROR("[roster] original rosters not restored: {}", restore_error.what());
+        }
+      }
+    }
+    publish_secrets();
+    if (g_online_id != "stock") REXLOG_INFO("[roster] online id {}", g_online_id);
     return;
   }
-  const fs::path roster = FindRosterJson();
   if (roster.empty()) return;
   try {
-    Apply(game_dir, roster);
+    Apply(game_dir, roster, ParseRoster(json), active, true, applied_secrets);
   } catch (const std::exception& error) {
     g_online_id = "stock";
+    applied_secrets.clear();
     REXLOG_ERROR("[roster] not applied: {}", error.what());
   }
+  publish_secrets();
   if (g_online_id != "stock") {
     REXLOG_INFO("[roster] online id {}", g_online_id);
   }
 }
 
 std::string RosterOnlineId() { return g_online_id; }
+
+const std::vector<SecretPlayer>& SecretPlayers() { return g_secret_players; }
+
+const std::vector<std::string>& NoHelmetNames() { return g_no_helmet_names; }
 
 }  // namespace nhl3on3

@@ -28,6 +28,7 @@
 #include "nhl3on3_frame_rate.h"
 #include "nhl3on3_overlay.h"
 #include "nhl3on3_roster.h"
+#include "nhl3on3_secrets.h"
 #include "nhl3on3_settings.h"
 #include "nhl3on3_ui_patch.h"
 #include "nhl3on3_video_settings.h"
@@ -132,6 +133,7 @@ class Nhl3on3App : public rex::ReXApp {
     achievements().RegisterNotificationCallback(
         [](const rex::system::AchievementEvent& event) { dock::ShowAchievement(event.achievement); });
     nhl3on3::StartAchievements(user_data_root());
+    nhl3on3::StartSecretUnlocks();
     nhl3on3::ShowFirstRunHints();
     nhl3on3::StartDiscordPresence();
   }

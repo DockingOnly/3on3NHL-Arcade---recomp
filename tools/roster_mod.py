@@ -177,11 +177,15 @@ def cmd_slots(args: argparse.Namespace) -> int:
     return 0
 
 
-# --- Secret players (planned feature; see edition-2026-27-plan.md) -------------------
-# They live in a separate top-level "secret_players" list, which the current loader
-# never reads (it only parses "players"), so adding them is safe today. Each one names
-# the active player whose slot it takes once unlocked ("swaps_with") and how it's
-# unlocked.
+# --- Secret players ------------------------------------------------------------------
+# They live in a separate top-level "secret_players" list. The game (nhl3on3_roster.cpp)
+# applies the unlocked ones at startup, in both roster editions: each takes the slot of
+# "swaps_with" (a player in "players", 2026-27 rosters) or "swaps_with_original" (an arcade
+# star, 2008-09 rosters). Optional: "face" (1024x1024) and "hair" (256x256) texture PNGs,
+# "head" (the arcade star whose head and hair shapes it uses), "helmet": false and
+# "mask_shape" (a PNG over the face map's UVs, white where a painted mask covers the face:
+# the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's).
+# Unlocks are saved in nhl3on3.toml (unlocked_secrets).
 UNLOCK_METHODS = ["code", "achievement", "wins"]
 CODE_BUTTONS = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "LB", "RB", "LT", "RT",
                 "START", "BACK"]
@@ -189,8 +193,12 @@ CODE_BUTTONS = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "LB", "RB", "
 ACHIEVEMENTS = ["brickwall", "doubleup", "iceman", "juggernaut", "laserbeam", "letsplay",
                 "overandout", "racetovictory", "scorebig", "superspeed", "teamplayer",
                 "trickster"]
-SECRET_FIELDS = FIELDS + ["id", "swaps_with", "unlock", "hint"] + ["headshot_credit",
-                                                                    "headshot_source"]
+SECRET_FIELDS = FIELDS + ["id", "swaps_with", "swaps_with_original", "unlock", "hint", "face",
+                          "hair", "mask_shape", "head", "helmet", "headshot_credit",
+                          "headshot_source"]
+# Arcade stars that aren't on the Play Now switch list: a secret swapping with one of them
+# never shows up.
+OFF_LIST = ["Alexander Frolov", "Jean-Sebastien Giguere", "Nicklas Lidstrom"]
 
 
 def load_secrets(path: Path) -> list[dict]:
@@ -245,6 +253,26 @@ def check_secrets(secrets, players, root, errors, warnings):
                 warnings.append(f"{who}: {swap} is also the swap for {seen_swaps[norm(swap)]}; "
                                 f"only one can be unlocked into that slot at a time")
             seen_swaps[norm(swap)] = name
+        orig = str(s.get("swaps_with_original") or "")
+        if orig:
+            if norm(orig) not in {norm(n) for n in ALL_STARS}:
+                errors.append(f"{who}: swaps_with_original must be an arcade star "
+                              f"(see `slots`); {orig} isn't one")
+            elif norm(orig) in {norm(n) for n in OFF_LIST}:
+                warnings.append(f"{who}: {orig} isn't on the switch list, so this secret "
+                                f"never shows up in the 2008-09 rosters")
+        else:
+            warnings.append(f"{who}: no swaps_with_original, so not in the 2008-09 rosters")
+        head = str(s.get("head") or "")
+        if head and not head.isdigit() and norm(head) not in {norm(n) for n in ALL_STARS}:
+            errors.append(f"{who}: head must be an arcade star (see `slots`); {head} isn't one")
+        if "helmet" in s and not isinstance(s["helmet"], bool):
+            errors.append(f"{who}: helmet must be true or false")
+        for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size")):
+            art = str(s.get(key) or "")
+            if art and not (root / art).is_file():
+                warnings.append(f"{who}: {key} texture {art} not found yet ({size} PNG; the "
+                                f"head's own is used until then)")
         unlock = s.get("unlock")
         how = "?"
         if not isinstance(unlock, dict) or unlock.get("method") not in UNLOCK_METHODS:
@@ -266,14 +294,16 @@ def check_secrets(secrets, players, root, errors, warnings):
                 if not isinstance(v, int) or not 1 <= v <= 1000:
                     errors.append(f"{who}: wins must be a whole number 1-1000")
                 how = f"{v} wins"
+                warnings.append(f"{who}: the game doesn't count wins yet, so this secret "
+                                f"can't be unlocked")
         shot = str(s.get("headshot") or "")
         if shot and not (root / shot).is_file():
             warnings.append(f"{who}: headshot {shot} not found yet")
-        rows.append((name, pos, ptype, swap, how))
+        rows.append((name, pos, ptype, f"{swap} / {orig or '-'}", how))
     if rows:
-        print("\nSecret players (not read by the current loader; planned feature):")
+        print("\nSecret players (2026-27 swap / 2008-09 swap):")
         for name, pos, ptype, swap, how in rows:
-            print(f"  {name:<24} {pos:<2} {ptype or '-':<10} swaps with {swap:<22} unlock: {how}")
+            print(f"  {name:<24} {pos:<2} {ptype or '-':<10} swaps with {swap:<34} unlock: {how}")
     codes = [s["unlock"]["value"].upper() for s in secrets if isinstance(s.get("unlock"), dict)
              and s["unlock"].get("method") == "code" and isinstance(s["unlock"].get("value"), str)]
     for c in set(codes):
