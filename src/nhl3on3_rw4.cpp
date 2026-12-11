@@ -387,6 +387,61 @@ void CopyTexturePixels(const Bytes& from, Bytes& to) {
   std::memcpy(to.data() + kHeader, from.data() + kHeader, from.size() - kHeader);
 }
 
+void TintTexture(Bytes& file, float r, float g, float b) {
+  const Texture tex = ParseOrThrow(file);
+  if (tex.format == kDxt1) throw std::runtime_error("only textures with alpha can be tinted");
+  const int bpb = tex.bpb();
+  // Every block's two colour endpoints (big-endian RGB565 at +8 and +10); the colours
+  // between them follow, as they're mixed from the endpoints.
+  std::vector<size_t> blocks;
+  for (const Level& level : tex.Layout()) {
+    const int wb = (level.width + 3) / 4, hb = (level.height + 3) / 4;
+    for (int by = 0; by < hb; ++by) {
+      for (int bx = 0; bx < wb; ++bx) {
+        const size_t at = kHeader + level.offset +
+                          TiledIndex(bx + level.bx, by + level.by, level.pitch, bpb) * size_t(bpb);
+        if (at + size_t(bpb) > file.size()) throw std::runtime_error("texture level out of range");
+        blocks.push_back(at);
+      }
+    }
+  }
+  auto unpack = [](uint16_t c, float rgb[3]) {
+    rgb[0] = float(c >> 11) / 31.0f;
+    rgb[1] = float((c >> 5) & 63) / 63.0f;
+    rgb[2] = float(c & 31) / 31.0f;
+  };
+  auto luma = [](const float rgb[3]) { return 0.299f * rgb[0] + 0.587f * rgb[1] + 0.114f * rgb[2]; };
+  // The mean brightness of the opaque blocks (DXT3 alpha: 4 bits a pixel at +0..7).
+  double sum = 0, count = 0;
+  for (const size_t at : blocks) {
+    int opaque = 0;
+    for (int j = 0; j < 8; ++j) opaque += ((file[at + j] & 15) >= 12) + ((file[at + j] >> 4) >= 12);
+    if (tex.format == kDxt3 && opaque < 12) continue;
+    for (int e = 0; e < 2; ++e) {
+      float rgb[3];
+      unpack(uint16_t(file[at + 8 + 2 * e] << 8 | file[at + 9 + 2 * e]), rgb);
+      sum += luma(rgb);
+      count += 1;
+    }
+  }
+  const float mean = count ? std::max(0.02f, float(sum / count)) : 0.25f;
+  const float target[3] = {r, g, b};
+  for (const size_t at : blocks) {
+    for (int e = 0; e < 2; ++e) {
+      uint8_t* p = file.data() + at + 8 + 2 * e;
+      float rgb[3];
+      unpack(uint16_t(p[0] << 8 | p[1]), rgb);
+      const float k = luma(rgb) / mean;
+      const int cr = std::clamp(int(std::lround(target[0] * k * 31)), 0, 31);
+      const int cg = std::clamp(int(std::lround(target[1] * k * 63)), 0, 63);
+      const int cb = std::clamp(int(std::lround(target[2] * k * 31)), 0, 31);
+      const uint16_t c = uint16_t(cr << 11 | cg << 5 | cb);
+      p[0] = uint8_t(c >> 8);
+      p[1] = uint8_t(c);
+    }
+  }
+}
+
 Bytes BlankModel(const Bytes& file) {
   if (file.size() < 0x48 || std::memcmp(file.data() + 1, "RW4", 3) != 0) {
     throw std::runtime_error("not an RW4 file");

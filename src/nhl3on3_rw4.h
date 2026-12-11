@@ -23,6 +23,11 @@ void EncodeTexture(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba,
 // header and name. Throws std::runtime_error unless both hold the same kind of texture.
 void CopyTexturePixels(const std::vector<uint8_t>& from, std::vector<uint8_t>& to);
 
+// Recolours a texture with alpha (a hair map) to (r, g, b), 0..1: its average opaque colour
+// becomes that colour and lighter and darker strands keep their brightness relative to it.
+// Throws std::runtime_error if `file` holds no DXT3/DXT5 texture.
+void TintTexture(std::vector<uint8_t>& file, float r, float g, float b);
+
 // A copy of an RW4 model with every index buffer cleared: it loads as before and draws
 // nothing. Throws std::runtime_error if the model has no index buffer.
 std::vector<uint8_t> BlankModel(const std::vector<uint8_t>& file);

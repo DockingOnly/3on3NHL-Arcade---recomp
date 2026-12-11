@@ -21,6 +21,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -121,6 +122,7 @@ struct Secret {
   std::string method, value, hint;  // unlock: code / achievement / wins
   std::string face, hair;           // PNGs in roster/: face (1024x1024) and hair (256x256) maps
   std::string mask_shape;           // PNG in roster/: where a painted mask makes the face a hard shell
+  std::string hair_color;           // "#rrggbb": recolours the borrowed hair (a hair PNG wins)
   std::string head;                 // arcade star whose head and hair shapes it uses
   bool helmet = true;
 };
@@ -1081,6 +1083,7 @@ std::vector<Secret> ParseSecrets(const std::string& text) {
         else if (key == "face") secret.face = Scalar(json);
         else if (key == "hair") secret.hair = Scalar(json);
         else if (key == "mask_shape") secret.mask_shape = Scalar(json);
+        else if (key == "hair_color") secret.hair_color = Scalar(json);
         else if (key == "head") secret.head = Scalar(json);
         else if (key == "helmet") secret.helmet = Scalar(json) != "false";
         else if (key == "unlock" && json.Peek() == '{') {
@@ -1214,14 +1217,15 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
     return file ? std::to_string(Crc32Mpeg2(file->data(), file->size())) : "-";
   };
   // Bump when the way secret heads are built changes, so a game already set up builds
-  // them again (2: mask shells).
-  std::string out = secrets.empty() ? "" : "secret-heads 2\n";
+  // them again (2: mask shells, 3: hair colours).
+  std::string out = secrets.empty() ? "" : "secret-heads 3\n";
   for (const auto& secret : secrets) {
     const fs::path shot = shipped ? ShippedHeadshot(roster_dir, secret.player.headshot)
                                   : HeadshotPath(roster_dir, secret.player.headshot);
     out += "secret " + secret.id + " " + crc_of(shot) + " " + crc_of(SecretFile(roster_dir, secret.face)) +
            " " + crc_of(SecretFile(roster_dir, secret.hair)) + " " +
-           crc_of(secret.mask_shape.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_shape)) + "\n";
+           crc_of(secret.mask_shape.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_shape)) + " " +
+           (secret.hair_color.empty() ? "-" : secret.hair_color) + "\n";
   }
   return out;
 }
@@ -1635,6 +1639,21 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
           const int moved = rw4::MaskShell(model, shape.rgba, shape.width, shape.height);
           archive.Put(HeadModel(slot.slot_id), std::move(model));
           REXLOG_INFO("[roster]   secret {}: mask shell from {} ({} vertices)", name, path.string(), moved);
+        }
+      }
+      if (!secret.hair_color.empty() && archive.Contains(HairMap(slot.slot_id))) {
+        // A colour for the borrowed hair. A hair PNG, painted below, replaces it.
+        const std::string& hex = secret.hair_color;
+        unsigned rgb = 0;
+        if (hex.size() != 7 || hex[0] != '#' ||
+            std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ptr != hex.data() + 7) {
+          REXLOG_WARN("[roster]   secret {}: hair_color {} isn't #rrggbb", name, hex);
+        } else {
+          Bytes map = archive.Read(HairMap(slot.slot_id));
+          rw4::TintTexture(map, float(rgb >> 16) / 255.0f, float((rgb >> 8) & 255) / 255.0f,
+                           float(rgb & 255) / 255.0f);
+          archive.Put(HairMap(slot.slot_id), std::move(map));
+          REXLOG_INFO("[roster]   secret {}: hair coloured {}", name, hex);
         }
       }
       for (const auto& [png, map_name, what] :

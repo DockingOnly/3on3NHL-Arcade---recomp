@@ -182,7 +182,8 @@ def cmd_slots(args: argparse.Namespace) -> int:
 # applies the unlocked ones at startup, in both roster editions: each takes the slot of
 # "swaps_with" (a player in "players", 2026-27 rosters) or "swaps_with_original" (an arcade
 # star, 2008-09 rosters). Optional: "face" (1024x1024) and "hair" (256x256) texture PNGs,
-# "head" (the arcade star whose head and hair shapes it uses), "helmet": false and
+# "head" (the arcade star whose head and hair shapes it uses), "hair_color" ("#rrggbb":
+# recolours that star's hair; a hair PNG replaces it instead), "helmet": false and
 # "mask_shape" (a PNG over the face map's UVs, white where a painted mask covers the face:
 # the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's).
 # Unlocks are saved in nhl3on3.toml (unlocked_secrets).
@@ -194,7 +195,7 @@ ACHIEVEMENTS = ["brickwall", "doubleup", "iceman", "juggernaut", "laserbeam", "l
                 "overandout", "racetovictory", "scorebig", "superspeed", "teamplayer",
                 "trickster"]
 SECRET_FIELDS = FIELDS + ["id", "swaps_with", "swaps_with_original", "unlock", "hint", "face",
-                          "hair", "mask_shape", "head", "helmet", "headshot_credit",
+                          "hair", "hair_color", "mask_shape", "head", "helmet", "headshot_credit",
                           "headshot_source"]
 # Arcade stars that aren't on the Play Now switch list: a secret swapping with one of them
 # never shows up.
@@ -268,6 +269,8 @@ def check_secrets(secrets, players, root, errors, warnings):
             errors.append(f"{who}: head must be an arcade star (see `slots`); {head} isn't one")
         if "helmet" in s and not isinstance(s["helmet"], bool):
             errors.append(f"{who}: helmet must be true or false")
+        if "hair_color" in s and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(s["hair_color"])):
+            errors.append(f"{who}: hair_color must be #rrggbb")
         for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size")):
             art = str(s.get(key) or "")
             if art and not (root / art).is_file():
