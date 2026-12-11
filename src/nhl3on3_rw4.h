@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace nhl3on3::rw4 {
@@ -22,6 +23,19 @@ void EncodeTexture(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba,
 // Copies the pixel data (every level) of texture `from` into `to`, which keeps its own
 // header and name. Throws std::runtime_error unless both hold the same kind of texture.
 void CopyTexturePixels(const std::vector<uint8_t>& from, std::vector<uint8_t>& to);
+
+// Texture libraries (texlib_*.rx2) hold several named textures ("rasters"), DXT1/3/5 or DXN
+// (two-channel normal maps: R and G, with B and A 255 when decoded).
+std::vector<std::string> RasterNames(const std::vector<uint8_t>& file);
+// The base level of raster `name` as RGBA8. Throws std::runtime_error if there's no such raster.
+std::vector<uint8_t> DecodeRaster(const std::vector<uint8_t>& file, const std::string& name,
+                                  int& width, int& height);
+// Replaces every level of raster `name` with `rgba` (resized to fit; mips rebuilt from it).
+void EncodeRaster(std::vector<uint8_t>& file, const std::string& name,
+                  const std::vector<uint8_t>& rgba, int width, int height);
+// Replaces `from` with `to` (same length) in the file's header, where the raster names are;
+// returns how many. Throws if the lengths differ.
+int RenameInHeader(std::vector<uint8_t>& file, const std::string& from, const std::string& to);
 
 // Recolours a texture with alpha (a hair map) to (r, g, b), 0..1: its average opaque colour
 // becomes that colour and lighter and darker strands keep their brightness relative to it.

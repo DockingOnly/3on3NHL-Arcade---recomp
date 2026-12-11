@@ -580,6 +580,8 @@
       "face": "secrets/happy_face.png",
       "head": "Alexander Frolov",
       "helmet": false,
+      "jersey": "secrets/happy_jersey.png",
+      "kit_colors": "#111113 #fbb512 #ebe8df",
       "swaps_with": "Brock Boeser",
       "swaps_with_original": "Milan Lucic",
       "unlock": {

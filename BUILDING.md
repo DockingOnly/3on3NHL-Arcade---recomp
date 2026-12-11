@@ -102,6 +102,7 @@ Python 3, standard library only unless noted. Ported from
 | `rw4_texture.py` | Reads and writes the game's RW4 player textures (faces DXT1, hair DXT3) with all their mips; `get` / `put` entries in `data0.big`. Needs numpy and Pillow. This repository's. |
 | `paint_secret_faces.py` | Paints the secret players' faces from scratch into `roster/secrets/` (reads no game files). Needs numpy and OpenCV. This repository's. |
 | `paint_secret_portraits.py` | Paints stand-in lineup portraits for the secret players from scratch (the shipped ones in `roster/secrets/` are cut out from supplied images with `roster_mod.py headshot`; this writes over them). Needs numpy and OpenCV. This repository's. |
+| `paint_secret_jersey.py` | Paints Happy's Bruins jersey (`roster/secrets/happy_jersey*.png`: colour, shine and relief) on the game's jersey layout, read from the jersey model in your own `data0.big`. The game builds his jersey library from these at startup. Needs numpy and OpenCV. This repository's. |
 | `head_preview.py` | Renders a player head from your `data0.big` with a face PNG (`head_preview.py kc`), so a face can be checked without the game. Needs numpy and Pillow. This repository's. |
 | `fetch_roster_facts.py` | Fills numbers, handedness and birth details in a `roster.json` from the NHL's public API. This repository's. |
 | `extract_portraits.py` | Dumps the game's own 43 portraits to PNG for reference; keep the output out of the repository. Needs Pillow. This repository's. |

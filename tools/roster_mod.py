@@ -185,7 +185,10 @@ def cmd_slots(args: argparse.Namespace) -> int:
 # "head" (the arcade star whose head and hair shapes it uses), "hair_color" ("#rrggbb":
 # recolours that star's hair; a hair PNG replaces it instead), "helmet": false and
 # "mask_shape" (a PNG over the face map's UVs, white where a painted mask covers the face:
-# the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's).
+# the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's) and
+# "jersey" (a 1024x1024 PNG on the game's jersey layout, with <name>_spec.png for shine and
+# <name>_height.png for relief beside it; tools/paint_secret_jersey.py writes Happy's) with
+# "kit_colors" ("#base #trim #second": recolours the pants, socks and gloves to match).
 # Unlocks are saved in nhl3on3.toml (unlocked_secrets).
 UNLOCK_METHODS = ["code", "achievement", "wins"]
 CODE_BUTTONS = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "LB", "RB", "LT", "RT",
@@ -196,7 +199,7 @@ ACHIEVEMENTS = ["brickwall", "doubleup", "iceman", "juggernaut", "laserbeam", "l
                 "trickster"]
 SECRET_FIELDS = FIELDS + ["id", "swaps_with", "swaps_with_original", "unlock", "hint", "face",
                           "hair", "hair_color", "mask_shape", "head", "helmet", "headshot_credit",
-                          "headshot_source"]
+                          "headshot_source", "jersey", "kit_colors"]
 # Arcade stars that aren't on the Play Now switch list: a secret swapping with one of them
 # never shows up.
 OFF_LIST = ["Alexander Frolov", "Jean-Sebastien Giguere", "Nicklas Lidstrom"]
@@ -271,7 +274,10 @@ def check_secrets(secrets, players, root, errors, warnings):
             errors.append(f"{who}: helmet must be true or false")
         if "hair_color" in s and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(s["hair_color"])):
             errors.append(f"{who}: hair_color must be #rrggbb")
-        for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size")):
+        if "kit_colors" in s and not re.fullmatch(r"#[0-9a-fA-F]{6}( #[0-9a-fA-F]{6}){2}", str(s["kit_colors"])):
+            errors.append(f"{who}: kit_colors must be three #rrggbb colours, space-separated")
+        for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size"),
+                          ("jersey", "1024x1024")):
             art = str(s.get(key) or "")
             if art and not (root / art).is_file():
                 warnings.append(f"{who}: {key} texture {art} not found yet ({size} PNG; the "

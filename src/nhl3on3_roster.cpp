@@ -14,6 +14,7 @@
 // player's own data0.big; nhl3on3_helmets.cpp picks them).
 
 #include "nhl3on3_roster.h"
+#include "nhl3on3_jersey.h"
 #include "nhl3on3_rw4.h"
 #include "nhl3on3_settings.h"
 
@@ -125,10 +126,34 @@ struct Secret {
   std::string hair_color;           // "#rrggbb": recolours the borrowed hair (a hair PNG wins)
   std::string head;                 // arcade star whose head and hair shapes it uses
   bool helmet = true;
+  // PNG in roster/: a jersey of their own (1024x1024 on the game's jersey layout), with
+  // <name>_spec.png (shine) and <name>_height.png (relief) beside it if there are any.
+  std::string jersey;
+  // With a jersey: "#base #trim #second" for the pants and socks (the Red set's own, recoloured).
+  std::string kit_colors;
 };
 
 std::vector<SecretPlayer> g_secret_players;
 std::vector<std::string> g_no_helmet_names;
+std::vector<JerseyPlayer> g_jersey_players;
+
+// The game's own jersey sets are 0 (Red) and 1 (Blue); secret players' jerseys take 2 on.
+constexpr int kFirstJerseyLibrary = 2;
+
+// Which jersey set a secret with a jersey wears, by its place among `secrets`; -1 past
+// the single digits the names allow.
+int JerseyLibrary(const std::vector<Secret>& secrets, const Secret& secret) {
+  int n = kFirstJerseyLibrary;
+  for (const auto& s : secrets) {
+    if (&s == &secret) return n <= 9 ? n : -1;
+    if (!s.jersey.empty()) ++n;
+  }
+  return -1;
+}
+
+fs::path JerseyPart(const fs::path& colour, const char* suffix) {
+  return colour.parent_path() / (colour.stem().string() + suffix + colour.extension().string());
+}
 
 // Helmet, chinstrap and visor models, style 0 (every player) and the blank style 1 copy.
 constexpr int kLods[] = {0, 2, 3};
@@ -1086,6 +1111,8 @@ std::vector<Secret> ParseSecrets(const std::string& text) {
         else if (key == "hair_color") secret.hair_color = Scalar(json);
         else if (key == "head") secret.head = Scalar(json);
         else if (key == "helmet") secret.helmet = Scalar(json) != "false";
+        else if (key == "jersey") secret.jersey = Scalar(json);
+        else if (key == "kit_colors") secret.kit_colors = Scalar(json);
         else if (key == "unlock" && json.Peek() == '{') {
           ++json.i;
           while (json.Peek() && json.Peek() != '}') {
@@ -1217,8 +1244,8 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
     return file ? std::to_string(Crc32Mpeg2(file->data(), file->size())) : "-";
   };
   // Bump when the way secret heads are built changes, so a game already set up builds
-  // them again (2: mask shells, 3: hair colours).
-  std::string out = secrets.empty() ? "" : "secret-heads 3\n";
+  // them again (2: mask shells, 3: hair colours, 4-10: jerseys and kits).
+  std::string out = secrets.empty() ? "" : "secret-heads 10\n";
   for (const auto& secret : secrets) {
     const fs::path shot = shipped ? ShippedHeadshot(roster_dir, secret.player.headshot)
                                   : HeadshotPath(roster_dir, secret.player.headshot);
@@ -1226,6 +1253,12 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
            " " + crc_of(SecretFile(roster_dir, secret.hair)) + " " +
            crc_of(secret.mask_shape.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_shape)) + " " +
            (secret.hair_color.empty() ? "-" : secret.hair_color) + "\n";
+    if (!secret.jersey.empty()) {
+      const fs::path colour = SecretFile(roster_dir, secret.jersey);
+      out += "jersey " + secret.id + " " + crc_of(colour) + " " + crc_of(JerseyPart(colour, "_spec")) + " " +
+             crc_of(JerseyPart(colour, "_height")) + " " +
+             (secret.kit_colors.empty() ? "-" : secret.kit_colors) + "\n";
+    }
   }
   return out;
 }
@@ -1296,6 +1329,69 @@ std::string HeadModel(int64_t id) { return "rendering/player/head_" + std::to_st
 std::string HairModel(int64_t id) { return "rendering/player/hair_" + std::to_string(id) + "_0_0_0.rx2"; }
 std::string FaceMap(int64_t id) { return "rendering/player/head_" + std::to_string(id) + "_0_0_0_cm.rx2"; }
 std::string HairMap(int64_t id) { return "rendering/player/hair_" + std::to_string(id) + "_cm.rx2"; }
+
+// "#rrggbb #rrggbb #rrggbb" -> the kit's body, trim and second trim colours.
+KitColors ParseKitColors(const std::string& text) {
+  KitColors colors{};
+  float* slots[3] = {colors.base, colors.trim, colors.stripe};
+  size_t at = 0;
+  for (float* slot : slots) {
+    at = text.find('#', at);
+    unsigned rgb = 0;
+    if (at == std::string::npos || at + 7 > text.size() ||
+        std::from_chars(text.data() + at + 1, text.data() + at + 7, rgb, 16).ec != std::errc()) {
+      Fail("kit_colors must be three #rrggbb colours");
+    }
+    slot[0] = float((rgb >> 16) & 255);
+    slot[1] = float((rgb >> 8) & 255);
+    slot[2] = float(rgb & 255);
+    at += 7;
+  }
+  return colors;
+}
+
+// A secret's pants and socks: copies of the Red set's own, recoloured, under the secret's
+// set (pants: rendering/pant/texlib_1_<set>_<set>; socks: rendering/sock/
+// sock_1_<v>_<set>_<set>_0_cm for both variants v). nhl3on3_jersey.cpp points the player at
+// them.
+void BuildKit(Archive& archive, const std::string& kit_colors, int library) {
+  const KitColors colors = ParseKitColors(kit_colors);
+  const std::string own = std::to_string(library) + "_" + std::to_string(library);
+  {
+    const std::string stock = "rendering/pant/texlib_1_0_0.rx2";
+    if (!archive.Contains(stock)) Fail("no " + stock);
+    Bytes lib = archive.Read(stock);
+    rw4::RenameInHeader(lib, "_1_0_0", "_1_" + own);
+    const std::string cm = "pant_1_" + own + "_cm", nm = "pant_1_" + own + "_nm", sm = "pant_1_" + own + "_sm";
+    int w = 0, h = 0;
+    const Bytes design = rw4::DecodeRaster(lib, cm, w, h);
+    rw4::EncodeRaster(lib, cm, RecolourKit(design, w, h, colors, false), w, h);
+    // The shine map's stars go: blurred flat.
+    if (const auto names = rw4::RasterNames(lib); std::find(names.begin(), names.end(), sm) != names.end()) {
+      int sw = 0, sh = 0;
+      const Bytes shine = rw4::DecodeRaster(lib, sm, sw, sh);
+      rw4::EncodeRaster(lib, sm, BlurRgba(shine, sw, sh, 12), sw, sh);
+    }
+    if (const auto names = rw4::RasterNames(lib); std::find(names.begin(), names.end(), nm) != names.end()) {
+      int nw = 0, nh = 0;
+      const Bytes normals = rw4::DecodeRaster(lib, nm, nw, nh);
+      rw4::EncodeRaster(lib, nm, JerseyNormals(normals, nw, nh, design, w, h, nullptr, 0, 0), nw, nh);
+    }
+    archive.Put("rendering/pant/texlib_1_" + own + ".rx2", std::move(lib));
+  }
+  for (const char* variant : {"0", "1"}) {
+    const std::string from = std::string("sock_1_") + variant + "_0_0_0_cm",
+                      to = std::string("sock_1_") + variant + "_" + own + "_0_cm";
+    const std::string stock = "rendering/sock/" + from + ".rx2";
+    if (!archive.Contains(stock)) Fail("no " + stock);
+    Bytes file = archive.Read(stock);
+    rw4::RenameInHeader(file, from, to);
+    int w = 0, h = 0;
+    const Bytes design = rw4::DecodeRaster(file, to, w, h);
+    rw4::EncodeRaster(file, to, RecolourKit(design, w, h, colors, true), w, h);
+    archive.Put("rendering/sock/" + to + ".rx2", std::move(file));
+  }
+}
 
 // Writes the roster (current: roster.json's players; original: none) and the given
 // secret players into the game files. `secrets` are unlocked and valid; the ids of those
@@ -1679,6 +1775,52 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
       heads_failed = true;
     }
   }
+  // Jerseys of their own: a copy of the game's jersey library with the secret's textures,
+  // under a set number no team uses.
+  for (const auto& slot : secret_slots) {
+    const Secret& secret = *slot.secret;
+    if (secret.jersey.empty()) continue;
+    const std::string name = DisplayName(secret.player);
+    const int library = JerseyLibrary(secrets, secret);
+    try {
+      const fs::path colour = SecretFile(roster_dir, secret.jersey);
+      if (library < 0) Fail("too many secret jerseys");
+      if (!fs::is_regular_file(colour, ec)) Fail("no " + colour.string());
+      // The Red set's library, its textures renamed to the secret's own set.
+      const std::string stock = "rendering/jersey/texlib_1_0_0.rx2";
+      if (!archive.Contains(stock)) Fail("no " + stock + " to start from");
+      Bytes lib = archive.Read(stock);
+      const std::string set = "_1_" + std::to_string(library) + "_" + std::to_string(library);
+      rw4::RenameInHeader(lib, "_1_0_0", set);
+      const std::string cm = "jersey" + set + "_cm", sm = "jersey" + set + "_sm",
+                        nm = "jersey" + set + "_0_nm";
+      int dw = 0, dh = 0;
+      const Bytes design = rw4::DecodeRaster(lib, cm, dw, dh);  // the stock design, for its relief
+      const Image art = ReadPng(colour);
+      rw4::EncodeRaster(lib, cm, art.rgba, art.width, art.height);
+      if (const fs::path spec = JerseyPart(colour, "_spec"); fs::is_regular_file(spec, ec)) {
+        const Image image = ReadPng(spec);
+        rw4::EncodeRaster(lib, sm, image.rgba, image.width, image.height);
+      }
+      {
+        int w = 0, h = 0;
+        const Bytes normals = rw4::DecodeRaster(lib, nm, w, h);
+        const fs::path relief = JerseyPart(colour, "_height");
+        std::optional<Image> height;
+        if (fs::is_regular_file(relief, ec)) height = ReadPng(relief);
+        const Bytes cleaned = JerseyNormals(normals, w, h, design, dw, dh, height ? &height->rgba : nullptr,
+                                            height ? height->width : 0, height ? height->height : 0);
+        rw4::EncodeRaster(lib, nm, cleaned, w, h);
+      }
+      archive.Put("rendering/jersey/texlib" + set + ".rx2", std::move(lib));
+      if (!secret.kit_colors.empty()) BuildKit(archive, secret.kit_colors, library);
+      REXLOG_INFO("[roster]   secret {}: jersey from {} (texlib{})", name, colour.string(), set);
+    } catch (const std::exception& error) {
+      REXLOG_WARN("[roster]   secret {}: jersey not built: {}", name, error.what());
+      heads_failed = true;
+    }
+  }
+
   // Players without a helmet get style 1: the style 0 models with nothing to draw.
   if (blank_helmets) {
     for (const int lod : kLods) {
@@ -1781,6 +1923,7 @@ void ApplyRoster(const fs::path& game_dir) {
   g_online_id = "stock";
   g_secret_players.clear();
   g_no_helmet_names.clear();
+  g_jersey_players.clear();
   std::error_code ec;
   if (game_dir.empty() || !fs::is_regular_file(game_dir / "data0.big", ec)) return;
   if (!REXCVAR_GET(roster_original_default)) {
@@ -1845,6 +1988,19 @@ void ApplyRoster(const fs::path& game_dir) {
       if (!secret.helmet && applied_secrets.contains(secret.id)) {
         g_no_helmet_names.push_back(Upper(secret.player.last));
       }
+      if (!secret.jersey.empty() && applied_secrets.contains(secret.id)) {
+        if (const int library = JerseyLibrary(active, secret); library >= 0) {
+          JerseyPlayer player{Upper(secret.player.last), library, !secret.kit_colors.empty()};
+          if (player.kit) {
+            const KitColors colors = ParseKitColors(secret.kit_colors);
+            for (int c = 0; c < 3; ++c) {
+              player.base[c] = colors.base[c] / 255.0f;
+              player.trim[c] = colors.trim[c] / 255.0f;
+            }
+          }
+          g_jersey_players.push_back(player);
+        }
+      }
     }
   };
 
@@ -1890,5 +2046,6 @@ std::string RosterOnlineId() { return g_online_id; }
 const std::vector<SecretPlayer>& SecretPlayers() { return g_secret_players; }
 
 const std::vector<std::string>& NoHelmetNames() { return g_no_helmet_names; }
+const std::vector<JerseyPlayer>& JerseyPlayers() { return g_jersey_players; }
 
 }  // namespace nhl3on3

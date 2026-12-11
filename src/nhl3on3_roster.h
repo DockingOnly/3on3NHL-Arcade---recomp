@@ -38,4 +38,14 @@ const std::vector<SecretPlayer>& SecretPlayers();
 // helmet this session (nhl3on3_helmets.cpp). Set by ApplyRoster.
 const std::vector<std::string>& NoHelmetNames();
 
+// A player with a jersey of their own this session (nhl3on3_jersey.cpp).
+struct JerseyPlayer {
+  std::string last_name;  // in capitals, as the game stores it
+  int set;                // wears rendering/jersey/texlib_1_<set>_<set>
+  bool kit;               // and pants and socks of that set too
+  float base[3], trim[3];  // when kit: its body and trim colours (0..1), for the gloves
+};
+// Set by ApplyRoster.
+const std::vector<JerseyPlayer>& JerseyPlayers();
+
 }  // namespace nhl3on3

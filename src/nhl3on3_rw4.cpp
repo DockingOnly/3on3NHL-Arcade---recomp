@@ -14,6 +14,7 @@
 #include "nhl3on3_rw4.h"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -29,7 +30,8 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 
 constexpr size_t kHeader = 0x1000;
-constexpr int kDxt1 = 0x12, kDxt3 = 0x13, kDxt5 = 0x14;
+constexpr int kDxt1 = 0x12, kDxt3 = 0x13, kDxt5 = 0x14, kDxn = 0x31;
+constexpr uint32_t kRaster = 0x20003;
 constexpr uint32_t kIndexBuffer = 0x20007, kBlob = 0x10031;
 
 uint32_t Be32(const uint8_t* p) {
@@ -55,6 +57,7 @@ struct Texture {
   int format = 0, width = 0, height = 0, mip_max = 0;
   bool packed = false;
   size_t mip_address = 0;
+  size_t base = kHeader;  // where the base level starts in the file
 
   int bpb() const { return format == kDxt1 ? 8 : 16; }
 
@@ -175,9 +178,99 @@ void From565(int c, int rgb[3]) {
   rgb[2] = (c & 31) * 255 / 31;
 }
 
+// An 8-value ramp between the block's highest and lowest value of channel `c` (DXT5
+// alpha, and each half of a DXN block), 8 bytes.
+void EncodeRamp(const uint8_t px[16][4], int c, uint8_t* out) {
+  int a0 = 0, a1 = 255;
+  for (int k = 0; k < 16; ++k) {
+    a0 = std::max(a0, int(px[k][c]));
+    a1 = std::min(a1, int(px[k][c]));
+  }
+  int ramp[8] = {a0, a1};
+  for (int k = 1; k <= 6; ++k) ramp[1 + k] = ((7 - k) * a0 + k * a1) / 7;
+  uint64_t abits = 0;
+  if (a0 != a1) {
+    for (int k = 0; k < 16; ++k) {
+      int best = 0, best_d = 256;
+      for (int j = 0; j < 8; ++j) {
+        const int d = std::abs(ramp[j] - px[k][c]);
+        if (d < best_d) {
+          best_d = d;
+          best = j;
+        }
+      }
+      abits |= uint64_t(best) << (3 * k);
+    }
+  }
+  out[0] = uint8_t(a0);
+  out[1] = uint8_t(a1);
+  for (int j = 0; j < 6; ++j) out[2 + j] = uint8_t(abits >> (8 * j));
+}
+
+// One 8-byte ramp block back to 16 values.
+void DecodeRamp(const uint8_t* in, uint8_t out[16]) {
+  const int a0 = in[0], a1 = in[1];
+  int ramp[8] = {a0, a1};
+  if (a0 > a1) {
+    for (int k = 1; k <= 6; ++k) ramp[1 + k] = ((7 - k) * a0 + k * a1) / 7;
+  } else {
+    for (int k = 1; k <= 4; ++k) ramp[1 + k] = ((5 - k) * a0 + k * a1) / 5;
+    ramp[6] = 0;
+    ramp[7] = 255;
+  }
+  uint64_t bits = 0;
+  for (int j = 0; j < 6; ++j) bits |= uint64_t(in[2 + j]) << (8 * j);
+  for (int k = 0; k < 16; ++k) out[k] = uint8_t(ramp[(bits >> (3 * k)) & 7]);
+}
+
+// One block (little-endian, as DXT defines it) back to 16 RGBA texels. DXN: R and G are
+// the two channels, B and A 255.
+void DecodeBlock(const uint8_t* in, int format, uint8_t px[16][4]) {
+  if (format == kDxn) {
+    uint8_t r[16], g[16];
+    DecodeRamp(in, r);
+    DecodeRamp(in + 8, g);
+    for (int k = 0; k < 16; ++k) {
+      px[k][0] = r[k];
+      px[k][1] = g[k];
+      px[k][2] = px[k][3] = 255;
+    }
+    return;
+  }
+  const uint8_t* color = in + (format == kDxt1 ? 0 : 8);
+  const int c0 = color[0] | (color[1] << 8), c1 = color[2] | (color[3] << 8);
+  int pal[4][3];
+  From565(c0, pal[0]);
+  From565(c1, pal[1]);
+  const bool four = c0 > c1 || format != kDxt1;
+  for (int c = 0; c < 3; ++c) {
+    pal[2][c] = four ? (2 * pal[0][c] + pal[1][c]) / 3 : (pal[0][c] + pal[1][c]) / 2;
+    pal[3][c] = four ? (pal[0][c] + 2 * pal[1][c]) / 3 : 0;
+  }
+  const uint32_t bits = color[4] | (color[5] << 8) | (color[6] << 16) | (uint32_t(color[7]) << 24);
+  uint8_t alpha[16];
+  if (format == kDxt5) {
+    DecodeRamp(in, alpha);
+  } else {
+    for (int k = 0; k < 16; ++k) {
+      alpha[k] = format == kDxt3 ? uint8_t(((in[k / 2] >> (4 * (k & 1))) & 15) * 17) : 255;
+    }
+  }
+  for (int k = 0; k < 16; ++k) {
+    const int i = (bits >> (2 * k)) & 3;
+    for (int c = 0; c < 3; ++c) px[k][c] = uint8_t(pal[i][c]);
+    px[k][3] = (format == kDxt1 && !four && i == 3) ? 0 : alpha[k];
+  }
+}
+
 // One 4x4 block (px: 16 RGBA texels) to `bpb` bytes, little-endian as DXT defines it.
-// Colour endpoints come from the block's principal axis.
+// Colour endpoints come from the block's principal axis. DXN takes R and G.
 void EncodeBlock(const uint8_t px[16][4], int format, uint8_t* out) {
+  if (format == kDxn) {
+    EncodeRamp(px, 0, out);
+    EncodeRamp(px, 1, out + 8);
+    return;
+  }
   float mean[3] = {};
   for (int k = 0; k < 16; ++k) {
     for (int c = 0; c < 3; ++c) mean[c] += px[k][c] / 16.0f;
@@ -272,31 +365,7 @@ void EncodeBlock(const uint8_t px[16][4], int format, uint8_t* out) {
     std::memcpy(out + 8, color, 8);
     return;
   }
-  // DXT5: an 8-value ramp between the block's highest and lowest alpha.
-  int a0 = 0, a1 = 255;
-  for (int k = 0; k < 16; ++k) {
-    a0 = std::max(a0, int(px[k][3]));
-    a1 = std::min(a1, int(px[k][3]));
-  }
-  int ramp[8] = {a0, a1};
-  for (int k = 1; k <= 6; ++k) ramp[1 + k] = ((7 - k) * a0 + k * a1) / 7;
-  uint64_t abits = 0;
-  if (a0 != a1) {
-    for (int k = 0; k < 16; ++k) {
-      int best = 0, best_d = 256;
-      for (int j = 0; j < 8; ++j) {
-        const int d = std::abs(ramp[j] - px[k][3]);
-        if (d < best_d) {
-          best_d = d;
-          best = j;
-        }
-      }
-      abits |= uint64_t(best) << (3 * k);
-    }
-  }
-  out[0] = uint8_t(a0);
-  out[1] = uint8_t(a1);
-  for (int j = 0; j < 6; ++j) out[2 + j] = uint8_t(abits >> (8 * j));
+  EncodeRamp(px, 3, out);
   std::memcpy(out + 8, color, 8);
 }
 
@@ -369,7 +438,7 @@ void EncodeTexture(Bytes& file, const Bytes& rgba, int width, int height) {
         uint8_t block[16];
         EncodeBlock(px, tex.format, block);
         for (int i = 0; i < bpb; i += 2) std::swap(block[i], block[i + 1]);
-        const size_t at = kHeader + level.offset +
+        const size_t at = tex.base + level.offset +
                           TiledIndex(bx + level.bx, by + level.by, level.pitch, bpb) * size_t(bpb);
         if (at + size_t(bpb) > file.size()) throw std::runtime_error("texture level out of range");
         std::memcpy(file.data() + at, block, size_t(bpb));
@@ -387,6 +456,153 @@ void CopyTexturePixels(const Bytes& from, Bytes& to) {
   std::memcpy(to.data() + kHeader, from.data() + kHeader, from.size() - kHeader);
 }
 
+namespace {
+
+// The named textures in a texture library: each raster section's fetch constant (at +0x1C)
+// describes the blob section just before it. Names ("<name>.Raster") are listed in the
+// header in the same order as the raster sections.
+struct NamedRaster {
+  std::string name;
+  Texture tex;
+};
+
+std::vector<NamedRaster> ListRasters(const Bytes& file) {
+  if (file.size() < 0x48 || std::memcmp(file.data() + 1, "RW4", 3) != 0) {
+    throw std::runtime_error("not an RW4 file");
+  }
+  const uint32_t count = Be32(file.data() + 0x20);
+  const size_t table = Be32(file.data() + 0x30), body = Be32(file.data() + 0x44);
+  std::vector<std::string> names;
+  {
+    const std::string head(reinterpret_cast<const char*>(file.data()), std::min(body, file.size()));
+    size_t at = 0;
+    while ((at = head.find(".Raster", at)) != std::string::npos) {
+      size_t start = at;
+      while (start > 0 && (std::isalnum(uint8_t(head[start - 1])) || head[start - 1] == '_')) --start;
+      names.push_back(head.substr(start, at - start));
+      at += 7;
+    }
+  }
+  std::vector<NamedRaster> out;
+  for (uint32_t i = 1; i < count; ++i) {
+    const uint8_t* e = file.data() + table + 24 * i;
+    if (table + 24 * (i + 1) > file.size() || Be32(e + 20) != kRaster) continue;
+    const uint8_t* blob = e - 24;
+    if (Be32(blob + 20) != kBlob) continue;
+    const size_t off = Be32(e);
+    if (off + 0x1C + 24 > file.size()) continue;
+    uint32_t w[6];
+    for (int k = 0; k < 6; ++k) w[k] = Be32(file.data() + off + 0x1C + 4 * k);
+    Texture t;
+    t.format = int(w[1] & 0x3F);
+    if (t.format != kDxt1 && t.format != kDxt3 && t.format != kDxt5 && t.format != kDxn) continue;
+    t.width = int(w[2] & 0x1FFF) + 1;
+    t.height = int((w[2] >> 13) & 0x1FFF) + 1;
+    t.mip_max = int((w[4] >> 6) & 0xF);
+    t.packed = (w[5] >> 11) & 1;
+    t.mip_address = size_t(w[5] >> 12) * 4096;
+    t.base = body + Be32(blob);
+    if (t.base + t.TotalBytes() > file.size()) continue;
+    const size_t n = out.size();
+    out.push_back({n < names.size() ? names[n] : std::string(), t});
+  }
+  return out;
+}
+
+const Texture& FindRaster(const std::vector<NamedRaster>& rasters, const std::string& name) {
+  for (const auto& r : rasters) {
+    if (r.name == name) return r.tex;
+  }
+  throw std::runtime_error("no raster " + name + " in the texture library");
+}
+
+void EncodeLevels(Bytes& file, const Texture& tex, const Bytes& rgba, int width, int height) {
+  if (width <= 0 || height <= 0 || rgba.size() != size_t(width) * size_t(height) * 4) {
+    throw std::runtime_error("bad image size");
+  }
+  const int bpb = tex.bpb();
+  Bytes image = Resize(rgba, width, height, tex.width, tex.height);
+  int iw = tex.width, ih = tex.height;
+  for (const Level& level : tex.Layout()) {
+    if (level.level) {
+      image = Resize(image, iw, ih, level.width, level.height);
+      iw = level.width;
+      ih = level.height;
+    }
+    const int wb = (level.width + 3) / 4, hb = (level.height + 3) / 4;
+    for (int by = 0; by < hb; ++by) {
+      for (int bx = 0; bx < wb; ++bx) {
+        uint8_t px[16][4];
+        for (int k = 0; k < 16; ++k) {
+          const int x = std::min(bx * 4 + k % 4, iw - 1), y = std::min(by * 4 + k / 4, ih - 1);
+          std::memcpy(px[k], image.data() + (size_t(y) * iw + x) * 4, 4);
+        }
+        uint8_t block[16];
+        EncodeBlock(px, tex.format, block);
+        for (int i = 0; i < bpb; i += 2) std::swap(block[i], block[i + 1]);
+        const size_t at = tex.base + level.offset +
+                          TiledIndex(bx + level.bx, by + level.by, level.pitch, bpb) * size_t(bpb);
+        if (at + size_t(bpb) > file.size()) throw std::runtime_error("texture level out of range");
+        std::memcpy(file.data() + at, block, size_t(bpb));
+      }
+    }
+  }
+}
+
+}  // namespace
+
+std::vector<std::string> RasterNames(const Bytes& file) {
+  std::vector<std::string> out;
+  for (const auto& r : ListRasters(file)) out.push_back(r.name);
+  return out;
+}
+
+Bytes DecodeRaster(const Bytes& file, const std::string& name, int& width, int& height) {
+  const auto rasters = ListRasters(file);
+  const Texture& tex = FindRaster(rasters, name);
+  const Level level = tex.Layout().front();
+  const int bpb = tex.bpb();
+  width = tex.width;
+  height = tex.height;
+  Bytes out(size_t(width) * size_t(height) * 4);
+  const int wb = (width + 3) / 4, hb = (height + 3) / 4;
+  for (int by = 0; by < hb; ++by) {
+    for (int bx = 0; bx < wb; ++bx) {
+      const size_t at = tex.base + TiledIndex(bx, by, level.pitch, bpb) * size_t(bpb);
+      if (at + size_t(bpb) > file.size()) throw std::runtime_error("texture level out of range");
+      uint8_t block[16];
+      std::memcpy(block, file.data() + at, size_t(bpb));
+      for (int i = 0; i < bpb; i += 2) std::swap(block[i], block[i + 1]);
+      uint8_t px[16][4];
+      DecodeBlock(block, tex.format, px);
+      for (int k = 0; k < 16; ++k) {
+        const int x = bx * 4 + k % 4, y = by * 4 + k / 4;
+        if (x < width && y < height) std::memcpy(out.data() + (size_t(y) * width + x) * 4, px[k], 4);
+      }
+    }
+  }
+  return out;
+}
+
+void EncodeRaster(Bytes& file, const std::string& name, const Bytes& rgba, int width, int height) {
+  const auto rasters = ListRasters(file);
+  EncodeLevels(file, FindRaster(rasters, name), rgba, width, height);
+}
+
+int RenameInHeader(Bytes& file, const std::string& from, const std::string& to) {
+  if (from.size() != to.size() || from.empty()) throw std::runtime_error("names must keep their length");
+  const size_t body = file.size() >= 0x48 ? std::min<size_t>(Be32(file.data() + 0x44), file.size()) : 0;
+  int n = 0;
+  for (size_t i = 0; i + from.size() <= body; ++i) {
+    if (std::memcmp(file.data() + i, from.data(), from.size()) == 0) {
+      std::memcpy(file.data() + i, to.data(), to.size());
+      i += from.size() - 1;
+      ++n;
+    }
+  }
+  return n;
+}
+
 void TintTexture(Bytes& file, float r, float g, float b) {
   const Texture tex = ParseOrThrow(file);
   if (tex.format == kDxt1) throw std::runtime_error("only textures with alpha can be tinted");
@@ -398,7 +614,7 @@ void TintTexture(Bytes& file, float r, float g, float b) {
     const int wb = (level.width + 3) / 4, hb = (level.height + 3) / 4;
     for (int by = 0; by < hb; ++by) {
       for (int bx = 0; bx < wb; ++bx) {
-        const size_t at = kHeader + level.offset +
+        const size_t at = tex.base + level.offset +
                           TiledIndex(bx + level.bx, by + level.by, level.pitch, bpb) * size_t(bpb);
         if (at + size_t(bpb) > file.size()) throw std::runtime_error("texture level out of range");
         blocks.push_back(at);
