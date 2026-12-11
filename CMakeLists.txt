@@ -41,6 +41,7 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_discord.cpp
     src/nhl3on3_helmets.cpp
     src/nhl3on3_jersey.cpp
+    src/nhl3on3_gear.cpp
     src/nhl3on3_rw4.cpp
     src/nhl3on3_secrets.cpp
     # --- Dock UI: the overlays' shared look (game-agnostic) ---

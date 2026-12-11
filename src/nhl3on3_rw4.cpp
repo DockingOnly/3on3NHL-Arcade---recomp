@@ -993,4 +993,192 @@ int MaskShell(Bytes& file, const Bytes& rgba, int width, int height) {
   return count;
 }
 
+// Single-mesh models (sticks, pants): the same layout as the heads, one 0x20009 mesh whose
+// vertex buffer (0x20005: words 6-7 a fetch constant whose second word holds the blob's
+// byte size, word 8 the stride << 16, word 9 the vertex count) and index buffer (0x20007:
+// word 6 its blob, word 7 the byte size, word 8 the index count; 16-bit strips, 0xFFFF
+// restarting) point at blobs in the body (header 0x44 its offset, 0x54 its size).
+
+namespace {
+
+constexpr uint32_t kVertexBuffer = 0x20005;
+
+struct MeshLayout {
+  size_t stride = 0, pos = 0, nrm = 0, tan = 0, uv = 0, bones = 0, weights = 0;
+  size_t mesh_at = 0, vb_index = 0, ib_index = 0;
+  size_t vblob_index = 0, iblob_index = 0;
+  uint32_t vcount = 0, icount = 0;
+};
+
+MeshLayout Layout(const Bytes& file, const std::vector<Section>& secs) {
+  MeshLayout l;
+  size_t meshes = 0;
+  bool desc = false;
+  for (size_t k = 0; k < secs.size(); ++k) {
+    const Section& s = secs[k];
+    if (s.type == kVertexDesc) {
+      desc = true;
+      for (size_t i = 4; i + 2 < s.size / 4; i += 3) {
+        const uint32_t off = Get32(file, s.at + 4 * i), type = Get32(file, s.at + 4 * i + 4),
+                       usage = Get32(file, s.at + 4 * i + 8) >> 16;
+        if (type == kFloat3 && usage == 0) l.pos = off;
+        else if (type == kDec3n && usage == 3) l.nrm = off;
+        else if (type == kDec3n && usage == 6) l.tan = off;
+        else if (type == kUshort2n && usage == 5) l.uv = off;
+        else if (usage == 2) l.bones = off;
+        else if (usage == 1) l.weights = off;
+      }
+    } else if (s.type == kMeshSection) {
+      ++meshes;
+      l.mesh_at = s.at;
+      l.vcount = Get32(file, s.at + 4);
+      l.icount = Get32(file, s.at + 12);
+      l.ib_index = Get32(file, s.at + 16);
+      l.vb_index = Get32(file, s.at + 20);
+    }
+  }
+  if (!desc || meshes != 1 || l.vb_index == 0 || l.vb_index >= secs.size() || l.ib_index >= secs.size() ||
+      secs[l.vb_index].type != kVertexBuffer || secs[l.ib_index].type != kIndexBuffer ||
+      secs[l.vb_index - 1].type != kBlob) {
+    throw std::runtime_error("not a single-mesh model");
+  }
+  l.vblob_index = l.vb_index - 1;
+  l.iblob_index = Get32(file, secs[l.ib_index].at + 24);
+  if (l.iblob_index >= secs.size() || secs[l.iblob_index].type != kBlob) throw std::runtime_error("index buffer without data");
+  l.stride = Get32(file, secs[l.vb_index].at + 32) >> 16;
+  if (l.stride < 40 || l.nrm == 0 || l.uv == 0) throw std::runtime_error("unexpected vertex layout");
+  if (size_t(l.vcount) * l.stride > secs[l.vblob_index].size || size_t(l.icount) * 2 > secs[l.iblob_index].size) {
+    throw std::runtime_error("mesh larger than its data");
+  }
+  return l;
+}
+
+size_t Align(size_t v, size_t a) { return (v + a - 1) / a * a; }
+
+}  // namespace
+
+Mesh ReadMesh(const Bytes& file) {
+  const auto secs = Sections(file);
+  const MeshLayout l = Layout(file, secs);
+  Mesh mesh;
+  const size_t vb = secs[l.vblob_index].at, ib = secs[l.iblob_index].at;
+  for (uint32_t v = 0; v < l.vcount; ++v) {
+    const size_t at = vb + size_t(v) * l.stride;
+    MeshVertex x;
+    for (int c = 0; c < 3; ++c) x.pos[c] = GetF(file, at + l.pos + 4 * c);
+    const Vec3 n = FromDec3n(Get32(file, at + l.nrm));
+    for (int c = 0; c < 3; ++c) x.normal[c] = float(n[c]);
+    for (int c = 0; c < 2; ++c) x.uv[c] = Get16(file, at + l.uv + 2 * c) / 65535.0f;
+    for (int c = 0; c < 4; ++c) {
+      x.bones[c] = Get16(file, at + l.bones + 2 * c);
+      x.weights[c] = Get16(file, at + l.weights + 2 * c);
+    }
+    mesh.vertices.push_back(x);
+  }
+  std::vector<uint32_t> run;
+  for (uint32_t i = 0; i < l.icount; ++i) {
+    const uint16_t index = Get16(file, ib + 2 * size_t(i));
+    if (index == 0xFFFF) {
+      run.clear();
+      continue;
+    }
+    run.push_back(index);
+    if (run.size() < 3) continue;
+    const uint32_t a = run[run.size() - 3], b = run[run.size() - 2], c = run.back();
+    if (a == b || b == c || a == c || c >= l.vcount || a >= l.vcount || b >= l.vcount) continue;
+    if (run.size() % 2) mesh.triangles.insert(mesh.triangles.end(), {a, b, c});
+    else mesh.triangles.insert(mesh.triangles.end(), {b, a, c});
+  }
+  return mesh;
+}
+
+void WriteMesh(Bytes& file, const Mesh& mesh) {
+  const auto secs = Sections(file);
+  const MeshLayout l = Layout(file, secs);
+  if (mesh.vertices.size() >= 0xFFFF || mesh.triangles.size() % 3) throw std::runtime_error("mesh too large");
+
+  // Tangents from the UVs, per vertex.
+  std::vector<Vec3> tangent(mesh.vertices.size(), Vec3{0, 0, 0});
+  for (size_t t = 0; t + 2 < mesh.triangles.size(); t += 3) {
+    const MeshVertex& a = mesh.vertices[mesh.triangles[t]];
+    const MeshVertex& b = mesh.vertices[mesh.triangles[t + 1]];
+    const MeshVertex& c = mesh.vertices[mesh.triangles[t + 2]];
+    const Vec3 e1{b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]};
+    const Vec3 e2{c.pos[0] - a.pos[0], c.pos[1] - a.pos[1], c.pos[2] - a.pos[2]};
+    const double du1 = b.uv[0] - a.uv[0], dv1 = b.uv[1] - a.uv[1], du2 = c.uv[0] - a.uv[0], dv2 = c.uv[1] - a.uv[1];
+    const double det = du1 * dv2 - du2 * dv1;
+    if (std::fabs(det) < 1e-12) continue;
+    const Vec3 tan{(e1[0] * dv2 - e2[0] * dv1) / det, (e1[1] * dv2 - e2[1] * dv1) / det, (e1[2] * dv2 - e2[2] * dv1) / det};
+    for (int k = 0; k < 3; ++k) {
+      Vec3& acc = tangent[mesh.triangles[t + k]];
+      for (int c2 = 0; c2 < 3; ++c2) acc[c2] += tan[c2];
+    }
+  }
+
+  Bytes vertices(Align(mesh.vertices.size() * l.stride, 32), 0);
+  const Bytes old_vertex(file.begin() + secs[l.vblob_index].at, file.begin() + secs[l.vblob_index].at + l.stride);
+  for (size_t v = 0; v < mesh.vertices.size(); ++v) {
+    const MeshVertex& x = mesh.vertices[v];
+    const size_t at = v * l.stride;
+    std::memcpy(vertices.data() + at, old_vertex.data(), l.stride);  // fields this doesn't know
+    for (int c = 0; c < 3; ++c) PutF(vertices, at + l.pos + 4 * c, x.pos[c]);
+    const Vec3 n = Normalized(Vec3{x.normal[0], x.normal[1], x.normal[2]});
+    Vec3 t = tangent[v];
+    t = Sub(t, Vec3{n[0] * Dot(t, n), n[1] * Dot(t, n), n[2] * Dot(t, n)});
+    if (Dot(t, t) < 1e-12) t = Cross(n, std::fabs(n[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0});
+    Put32(vertices, at + l.nrm, ToDec3n(n, Get32(old_vertex, l.nrm)));
+    Put32(vertices, at + l.tan, ToDec3n(Normalized(t), Get32(old_vertex, l.tan)));
+    for (int c = 0; c < 2; ++c) {
+      Put16(vertices, at + l.uv + 2 * c, uint16_t(std::lround(std::clamp(x.uv[c], 0.0f, 1.0f) * 65535.0f)));
+    }
+    for (int c = 0; c < 4; ++c) {
+      Put16(vertices, at + l.bones + 2 * c, x.bones[c]);
+      Put16(vertices, at + l.weights + 2 * c, x.weights[c]);
+    }
+  }
+  Bytes indices;
+  uint32_t icount = 0;
+  for (size_t t = 0; t < mesh.triangles.size(); t += 3) {
+    if (t) {
+      indices.insert(indices.end(), {0xFF, 0xFF});
+      ++icount;
+    }
+    for (int k = 0; k < 3; ++k) {
+      indices.insert(indices.end(), {uint8_t(mesh.triangles[t + k] >> 8), uint8_t(mesh.triangles[t + k])});
+      ++icount;
+    }
+  }
+  indices.resize(Align(indices.size(), 4), 0);
+
+  // The body again, blob by blob, with the two new ones.
+  const size_t body = Be32(file.data() + 0x44), table = Be32(file.data() + 0x30);
+  Bytes out(file.begin(), file.begin() + body);
+  Bytes new_body;
+  for (size_t k = 0; k < secs.size(); ++k) {
+    if (secs[k].type != kBlob) continue;
+    const Bytes* data = nullptr;
+    Bytes old;
+    if (k == l.vblob_index) data = &vertices;
+    else if (k == l.iblob_index) data = &indices;
+    else {
+      old.assign(file.begin() + secs[k].at, file.begin() + secs[k].at + secs[k].size);
+      data = &old;
+    }
+    new_body.resize(Align(new_body.size(), 32), 0);
+    Put32(out, table + 24 * k, uint32_t(new_body.size()));
+    Put32(out, table + 24 * k + 8, uint32_t(data->size()));
+    new_body.insert(new_body.end(), data->begin(), data->end());
+  }
+  Put32(out, 0x54, uint32_t(new_body.size()));
+  const size_t vb = secs[l.vb_index].at, ib = secs[l.ib_index].at;
+  Put32(out, vb + 28, (Get32(out, vb + 28) & 0xFF000003u) | uint32_t(vertices.size()));
+  Put32(out, vb + 36, uint32_t(mesh.vertices.size()));
+  Put32(out, ib + 28, uint32_t(indices.size()));
+  Put32(out, ib + 32, icount);
+  Put32(out, l.mesh_at + 4, uint32_t(mesh.vertices.size()));
+  Put32(out, l.mesh_at + 12, icount);
+  out.insert(out.end(), new_body.begin(), new_body.end());
+  file = std::move(out);
+}
+
 }  // namespace nhl3on3::rw4

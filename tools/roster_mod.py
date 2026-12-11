@@ -188,7 +188,12 @@ def cmd_slots(args: argparse.Namespace) -> int:
 # the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's) and
 # "jersey" (a 1024x1024 PNG on the game's jersey layout, with <name>_spec.png for shine and
 # <name>_height.png for relief beside it; tools/paint_secret_jersey.py writes Happy's) with
-# "kit_colors" ("#base #trim #second": recolours the pants, socks and gloves to match).
+# "kit_colors" ("#base #trim #second": recolours the pants, socks and gloves to match; works
+# without a jersey too) and "gear" ("mop", "tutu" or both, space-separated: a mop for a
+# stick, a tutu over the pants; the loader makes them from the game's own models), "pants"
+# and "socks" (512x512 PNGs on the pant and sock layouts, in place of the recoloured ones; they
+# need kit_colors, which still colours the gloves; tools/paint_secret_clothes.py writes
+# Toxie's jersey, pants and socks).
 # Unlocks are saved in nhl3on3.toml (unlocked_secrets).
 UNLOCK_METHODS = ["code", "achievement", "wins"]
 CODE_BUTTONS = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "LB", "RB", "LT", "RT",
@@ -199,7 +204,7 @@ ACHIEVEMENTS = ["brickwall", "doubleup", "iceman", "juggernaut", "laserbeam", "l
                 "trickster"]
 SECRET_FIELDS = FIELDS + ["id", "swaps_with", "swaps_with_original", "unlock", "hint", "face",
                           "hair", "hair_color", "mask_shape", "head", "helmet", "headshot_credit",
-                          "headshot_source", "jersey", "kit_colors"]
+                          "headshot_source", "jersey", "kit_colors", "gear", "pants", "socks"]
 # Arcade stars that aren't on the Play Now switch list: a secret swapping with one of them
 # never shows up.
 OFF_LIST = ["Alexander Frolov", "Jean-Sebastien Giguere", "Nicklas Lidstrom"]
@@ -276,8 +281,12 @@ def check_secrets(secrets, players, root, errors, warnings):
             errors.append(f"{who}: hair_color must be #rrggbb")
         if "kit_colors" in s and not re.fullmatch(r"#[0-9a-fA-F]{6}( #[0-9a-fA-F]{6}){2}", str(s["kit_colors"])):
             errors.append(f"{who}: kit_colors must be three #rrggbb colours, space-separated")
+        if "gear" in s and (not str(s["gear"]).split() or set(str(s["gear"]).split()) - {"mop", "tutu"}):
+            errors.append(f"{who}: gear must be \"mop\", \"tutu\" or both, space-separated")
+        if (s.get("pants") or s.get("socks")) and not s.get("kit_colors"):
+            errors.append(f"{who}: pants and socks need kit_colors (it colours the gloves)")
         for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size"),
-                          ("jersey", "1024x1024")):
+                          ("jersey", "1024x1024"), ("pants", "512x512"), ("socks", "512x512")):
             art = str(s.get(key) or "")
             if art and not (root / art).is_file():
                 warnings.append(f"{who}: {key} texture {art} not found yet ({size} PNG; the "

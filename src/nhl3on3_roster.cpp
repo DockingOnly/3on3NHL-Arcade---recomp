@@ -14,6 +14,7 @@
 // player's own data0.big; nhl3on3_helmets.cpp picks them).
 
 #include "nhl3on3_roster.h"
+#include "nhl3on3_gear.h"
 #include "nhl3on3_jersey.h"
 #include "nhl3on3_rw4.h"
 #include "nhl3on3_settings.h"
@@ -129,24 +130,33 @@ struct Secret {
   // PNG in roster/: a jersey of their own (1024x1024 on the game's jersey layout), with
   // <name>_spec.png (shine) and <name>_height.png (relief) beside it if there are any.
   std::string jersey;
-  // With a jersey: "#base #trim #second" for the pants and socks (the Red set's own, recoloured).
+  // "#base #trim #second" for the pants, socks and gloves (the Red set's own, recoloured).
   std::string kit_colors;
+  // PNGs in roster/ in place of the recoloured pants (512x512, the pant layout) and socks
+  // (512x512, the sock layout); they need kit_colors (which still colours the gloves).
+  std::string pants, socks;
+  // Gear in place of the stock models, space-separated: "mop" (for a stick), "tutu".
+  std::string gear;
+  bool Wears(const char* item) const { return (" " + gear + " ").find(std::string(" ") + item + " ") != std::string::npos; }
 };
 
 std::vector<SecretPlayer> g_secret_players;
 std::vector<std::string> g_no_helmet_names;
 std::vector<JerseyPlayer> g_jersey_players;
 
-// The game's own jersey sets are 0 (Red) and 1 (Blue); secret players' jerseys take 2 on.
+// The game's own jersey sets are 0 (Red) and 1 (Blue); secret players' jerseys and kits
+// take 2 on.
 constexpr int kFirstJerseyLibrary = 2;
 
-// Which jersey set a secret with a jersey wears, by its place among `secrets`; -1 past
-// the single digits the names allow.
+bool HasSet(const Secret& secret) { return !secret.jersey.empty() || !secret.kit_colors.empty(); }
+
+// Which set a secret with a jersey or a kit wears, by its place among `secrets`; -1 past
+// the single digits the names allow, or without either.
 int JerseyLibrary(const std::vector<Secret>& secrets, const Secret& secret) {
   int n = kFirstJerseyLibrary;
   for (const auto& s : secrets) {
-    if (&s == &secret) return n <= 9 ? n : -1;
-    if (!s.jersey.empty()) ++n;
+    if (&s == &secret) return HasSet(s) && n <= 9 ? n : -1;
+    if (HasSet(s)) ++n;
   }
   return -1;
 }
@@ -1113,6 +1123,9 @@ std::vector<Secret> ParseSecrets(const std::string& text) {
         else if (key == "helmet") secret.helmet = Scalar(json) != "false";
         else if (key == "jersey") secret.jersey = Scalar(json);
         else if (key == "kit_colors") secret.kit_colors = Scalar(json);
+        else if (key == "gear") secret.gear = Scalar(json);
+        else if (key == "pants") secret.pants = Scalar(json);
+        else if (key == "socks") secret.socks = Scalar(json);
         else if (key == "unlock" && json.Peek() == '{') {
           ++json.i;
           while (json.Peek() && json.Peek() != '}') {
@@ -1244,8 +1257,8 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
     return file ? std::to_string(Crc32Mpeg2(file->data(), file->size())) : "-";
   };
   // Bump when the way secret heads are built changes, so a game already set up builds
-  // them again (2: mask shells, 3: hair colours, 4-10: jerseys and kits).
-  std::string out = secrets.empty() ? "" : "secret-heads 10\n";
+  // them again (2: mask shells, 3: hair colours, 4-10: jerseys and kits, 11-20: gear and clothes).
+  std::string out = secrets.empty() ? "" : "secret-heads 20\n";
   for (const auto& secret : secrets) {
     const fs::path shot = shipped ? ShippedHeadshot(roster_dir, secret.player.headshot)
                                   : HeadshotPath(roster_dir, secret.player.headshot);
@@ -1258,7 +1271,15 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
       out += "jersey " + secret.id + " " + crc_of(colour) + " " + crc_of(JerseyPart(colour, "_spec")) + " " +
              crc_of(JerseyPart(colour, "_height")) + " " +
              (secret.kit_colors.empty() ? "-" : secret.kit_colors) + "\n";
+    } else if (!secret.kit_colors.empty()) {
+      out += "kit " + secret.id + " " + secret.kit_colors + "\n";
     }
+    if (!secret.pants.empty() || !secret.socks.empty()) {
+      out += "clothes " + secret.id + " " +
+             crc_of(secret.pants.empty() ? fs::path() : SecretFile(roster_dir, secret.pants)) + " " +
+             crc_of(secret.socks.empty() ? fs::path() : SecretFile(roster_dir, secret.socks)) + "\n";
+    }
+    if (!secret.gear.empty()) out += "gear " + secret.id + " " + secret.gear + "\n";
   }
   return out;
 }
@@ -1354,7 +1375,7 @@ KitColors ParseKitColors(const std::string& text) {
 // set (pants: rendering/pant/texlib_1_<set>_<set>; socks: rendering/sock/
 // sock_1_<v>_<set>_<set>_0_cm for both variants v). nhl3on3_jersey.cpp points the player at
 // them.
-void BuildKit(Archive& archive, const std::string& kit_colors, int library) {
+void BuildKit(Archive& archive, const std::string& kit_colors, int library, const Image* pants, const Image* socks) {
   const KitColors colors = ParseKitColors(kit_colors);
   const std::string own = std::to_string(library) + "_" + std::to_string(library);
   {
@@ -1365,12 +1386,19 @@ void BuildKit(Archive& archive, const std::string& kit_colors, int library) {
     const std::string cm = "pant_1_" + own + "_cm", nm = "pant_1_" + own + "_nm", sm = "pant_1_" + own + "_sm";
     int w = 0, h = 0;
     const Bytes design = rw4::DecodeRaster(lib, cm, w, h);
-    rw4::EncodeRaster(lib, cm, RecolourKit(design, w, h, colors, false), w, h);
-    // The shine map's stars go: blurred flat.
+    if (pants) rw4::EncodeRaster(lib, cm, pants->rgba, pants->width, pants->height);
+    else rw4::EncodeRaster(lib, cm, RecolourKit(design, w, h, colors, false), w, h);
+    // The shine map's stars go: blurred flat (and dull, for painted cloth).
     if (const auto names = rw4::RasterNames(lib); std::find(names.begin(), names.end(), sm) != names.end()) {
       int sw = 0, sh = 0;
       const Bytes shine = rw4::DecodeRaster(lib, sm, sw, sh);
-      rw4::EncodeRaster(lib, sm, BlurRgba(shine, sw, sh, 12), sw, sh);
+      Bytes flat = BlurRgba(shine, sw, sh, 12);
+      if (pants) {
+        for (size_t i = 0; i < flat.size(); ++i) {
+          if (i % 4 != 3) flat[i] = uint8_t(flat[i] / 3);
+        }
+      }
+      rw4::EncodeRaster(lib, sm, flat, sw, sh);
     }
     if (const auto names = rw4::RasterNames(lib); std::find(names.begin(), names.end(), nm) != names.end()) {
       int nw = 0, nh = 0;
@@ -1388,7 +1416,8 @@ void BuildKit(Archive& archive, const std::string& kit_colors, int library) {
     rw4::RenameInHeader(file, from, to);
     int w = 0, h = 0;
     const Bytes design = rw4::DecodeRaster(file, to, w, h);
-    rw4::EncodeRaster(file, to, RecolourKit(design, w, h, colors, true), w, h);
+    if (socks) rw4::EncodeRaster(file, to, socks->rgba, socks->width, socks->height);
+    else rw4::EncodeRaster(file, to, RecolourKit(design, w, h, colors, true), w, h);
     archive.Put("rendering/sock/" + to + ".rx2", std::move(file));
   }
 }
@@ -1775,16 +1804,27 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
       heads_failed = true;
     }
   }
-  // Jerseys of their own: a copy of the game's jersey library with the secret's textures,
-  // under a set number no team uses.
+  // Jerseys and kits of their own: copies of the game's jersey, pant and sock textures with
+  // the secret's, under a set number no team uses.
   for (const auto& slot : secret_slots) {
     const Secret& secret = *slot.secret;
-    if (secret.jersey.empty()) continue;
+    if (!HasSet(secret)) continue;
     const std::string name = DisplayName(secret.player);
     const int library = JerseyLibrary(secrets, secret);
     try {
+      if (library < 0) Fail("too many secret jerseys and kits");
+      std::optional<Image> pants, socks;
+      if (!secret.pants.empty()) pants = ReadPng(SecretFile(roster_dir, secret.pants));
+      if (!secret.socks.empty()) socks = ReadPng(SecretFile(roster_dir, secret.socks));
+      if ((pants || socks) && secret.kit_colors.empty()) Fail("pants and socks need kit_colors");
+      const Image* own_pants = pants ? &*pants : nullptr;
+      const Image* own_socks = socks ? &*socks : nullptr;
+      if (secret.jersey.empty()) {
+        BuildKit(archive, secret.kit_colors, library, own_pants, own_socks);
+        REXLOG_INFO("[roster]   secret {}: kit {} (set {})", name, secret.kit_colors, library);
+        continue;
+      }
       const fs::path colour = SecretFile(roster_dir, secret.jersey);
-      if (library < 0) Fail("too many secret jerseys");
       if (!fs::is_regular_file(colour, ec)) Fail("no " + colour.string());
       // The Red set's library, its textures renamed to the secret's own set.
       const std::string stock = "rendering/jersey/texlib_1_0_0.rx2";
@@ -1813,12 +1853,52 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
         rw4::EncodeRaster(lib, nm, cleaned, w, h);
       }
       archive.Put("rendering/jersey/texlib" + set + ".rx2", std::move(lib));
-      if (!secret.kit_colors.empty()) BuildKit(archive, secret.kit_colors, library);
+      if (!secret.kit_colors.empty()) BuildKit(archive, secret.kit_colors, library, own_pants, own_socks);
       REXLOG_INFO("[roster]   secret {}: jersey from {} (texlib{})", name, colour.string(), set);
     } catch (const std::exception& error) {
       REXLOG_WARN("[roster]   secret {}: jersey not built: {}", name, error.what());
       heads_failed = true;
     }
+  }
+
+  // Gear: a mop for the skater sticks (and no tape on it) and a tutu on the skater pants, as
+  // model variant 9, which nhl3on3_jersey.cpp points the wearer at.
+  const bool mop = std::any_of(secret_slots.begin(), secret_slots.end(), [](const SecretSlot& s) { return s.secret->Wears("mop"); });
+  const bool tutu = std::any_of(secret_slots.begin(), secret_slots.end(), [](const SecretSlot& s) { return s.secret->Wears("tutu"); });
+  try {
+    int built = 0;
+    for (int hand = 0; mop && hand < 2; ++hand) {
+      for (const int lod : {2, 4}) {
+        const std::string tail = std::to_string(hand) + "_0_0_" + std::to_string(lod) + ".rx2";
+        const std::string stick = "rendering/stick/stick_0_0_" + tail, tape = "rendering/stick/sticktape_0_0_" + tail;
+        if (!archive.Contains(stick)) continue;
+        Bytes model = archive.Read(stick);
+        // The stick texture's white (strings) and black (shaft); see rendering/stick/texlib_0.
+        rw4::WriteMesh(model, MopFromStick(rw4::ReadMesh(model), 0.633f, 0.36f, 0.006f, 0.03f));
+        archive.Put("rendering/stick/stick_0_9_" + tail, std::move(model));
+        if (archive.Contains(tape)) archive.Put("rendering/stick/sticktape_0_9_" + tail, rw4::BlankModel(archive.Read(tape)));
+        ++built;
+      }
+    }
+    for (int a = 0; tutu && a < 2; ++a) {
+      for (int b = 0; b < 2; ++b) {
+        for (const int lod : {0, 2, 3}) {
+          const std::string tail = std::to_string(a) + "_0_" + std::to_string(b) + "_" + std::to_string(lod) + ".rx2";
+          const std::string pants = "rendering/pant/pant_0_0_" + tail;
+          if (!archive.Contains(pants)) continue;
+          Bytes model = archive.Read(pants);
+          // A spot no pant triangle uses: the pants' main colour on the stock (and recoloured)
+          // map, the tutu's own colour on a painted one (tools/paint_secret_clothes.py).
+          rw4::WriteMesh(model, TutuOnPants(rw4::ReadMesh(model), 0.5f, 0.93f));
+          archive.Put("rendering/pant/pant_0_9_" + tail, std::move(model));
+          ++built;
+        }
+      }
+    }
+    if (built) REXLOG_INFO("[roster]   secret gear: {} models{}{}", built, mop ? " (mop)" : "", tutu ? " (tutu)" : "");
+  } catch (const std::exception& error) {
+    REXLOG_WARN("[roster]   secret gear not built: {}", error.what());
+    heads_failed = true;
   }
 
   // Players without a helmet get style 1: the style 0 models with nothing to draw.
@@ -1988,18 +2068,20 @@ void ApplyRoster(const fs::path& game_dir) {
       if (!secret.helmet && applied_secrets.contains(secret.id)) {
         g_no_helmet_names.push_back(Upper(secret.player.last));
       }
-      if (!secret.jersey.empty() && applied_secrets.contains(secret.id)) {
-        if (const int library = JerseyLibrary(active, secret); library >= 0) {
-          JerseyPlayer player{Upper(secret.player.last), library, !secret.kit_colors.empty()};
-          if (player.kit) {
-            const KitColors colors = ParseKitColors(secret.kit_colors);
-            for (int c = 0; c < 3; ++c) {
-              player.base[c] = colors.base[c] / 255.0f;
-              player.trim[c] = colors.trim[c] / 255.0f;
-            }
+      if ((HasSet(secret) || !secret.gear.empty()) && applied_secrets.contains(secret.id)) {
+        const int library = JerseyLibrary(active, secret);
+        JerseyPlayer player{Upper(secret.player.last), library, library >= 0 && !secret.kit_colors.empty()};
+        player.jersey = library >= 0 && !secret.jersey.empty();
+        player.mop = secret.Wears("mop");
+        player.tutu = secret.Wears("tutu");
+        if (player.kit) {
+          const KitColors colors = ParseKitColors(secret.kit_colors);
+          for (int c = 0; c < 3; ++c) {
+            player.base[c] = colors.base[c] / 255.0f;
+            player.trim[c] = colors.trim[c] / 255.0f;
           }
-          g_jersey_players.push_back(player);
         }
+        g_jersey_players.push_back(player);
       }
     }
   };

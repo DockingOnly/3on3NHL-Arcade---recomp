@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -53,5 +54,26 @@ std::vector<uint8_t> BlankModel(const std::vector<uint8_t>& file);
 // and the inside of the mouth is hidden. Returns the vertices moved. Throws
 // std::runtime_error if `file` isn't a player head this understands.
 int MaskShell(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba, int width, int height);
+
+// One vertex of a single-mesh skinned model (a stick, pants): position (metres), normal,
+// UV (0..1), 4 bone registers and their weights (summing to 65535).
+struct MeshVertex {
+  std::array<float, 3> pos{}, normal{};
+  std::array<float, 2> uv{};
+  std::array<uint16_t, 4> bones{}, weights{};
+};
+struct Mesh {
+  std::vector<MeshVertex> vertices;
+  std::vector<uint32_t> triangles;  // 3 vertex indices each
+};
+
+// The mesh of an RW4 model with one mesh (stick_*.rx2, pant_*.rx2). Throws
+// std::runtime_error if the model isn't one.
+Mesh ReadMesh(const std::vector<uint8_t>& file);
+
+// Replaces the mesh of a model ReadMesh reads with `mesh`, which may have more or fewer
+// vertices and triangles; tangents are rebuilt from the UVs. Throws std::runtime_error if
+// the model isn't one or the mesh has more than 65535 vertices.
+void WriteMesh(std::vector<uint8_t>& file, const Mesh& mesh);
 
 }  // namespace nhl3on3::rw4

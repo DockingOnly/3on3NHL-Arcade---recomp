@@ -41,9 +41,12 @@ const std::vector<std::string>& NoHelmetNames();
 // A player with a jersey of their own this session (nhl3on3_jersey.cpp).
 struct JerseyPlayer {
   std::string last_name;  // in capitals, as the game stores it
-  int set;                // wears rendering/jersey/texlib_1_<set>_<set>
+  int set;                // wears rendering/jersey/texlib_1_<set>_<set> (or -1)
   bool kit;               // and pants and socks of that set too
   float base[3], trim[3];  // when kit: its body and trim colours (0..1), for the gloves
+  bool jersey = false;     // wears the set's jersey (else only its kit)
+  bool mop = false;        // a mop for a stick (stick_0_9_*, sticktape_0_9_* blank)
+  bool tutu = false;       // a tutu over the pants (pant_0_9_*)
 };
 // Set by ApplyRoster.
 const std::vector<JerseyPlayer>& JerseyPlayers();

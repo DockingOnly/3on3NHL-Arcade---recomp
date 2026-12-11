@@ -253,6 +253,8 @@ inline uint32_t Load32(uint8_t* base, uint32_t address) {
 
 // The jersey set of the player whose names are being built on this thread, or -1.
 thread_local int g_set = -1;
+// The gear model whose name is being built on this thread for a player who has their own.
+thread_local const char* g_gear = nullptr;
 
 // The jersey set the player in lineup slot `slot` wears instead of their team's, or -1.
 const nhl3on3::JerseyPlayer* OwnJersey(uint8_t* base, uint32_t slot) {
@@ -281,7 +283,7 @@ bool UseSet(char* name, const char* prefix, int set) {
 template <typename F>
 void WithOwnSet(PPCContext& ctx, uint8_t* base, F original, bool kit = false) {
   const nhl3on3::JerseyPlayer* own = OwnJersey(base, Load32(base, ctx.r3.u32 + 0xB8));
-  if (!own || (kit && !own->kit)) {
+  if (!own || (kit ? !own->kit : !own->jersey)) {
     original(ctx, base);
     return;
   }
@@ -299,6 +301,16 @@ extern "C" REX_FUNC(__imp__sub_828B7F90);
 extern "C" REX_FUNC(sub_828B7F90) {
   const uint32_t out = ctx.r3.u32;
   __imp__sub_828B7F90(ctx, base);
+  if (g_gear) {
+    // "<g_gear>_<a>_0_...": the stock variant 0 becomes the wearer's 9.
+    char* name = reinterpret_cast<char*>(GuestHost(base, out));
+    const size_t n = std::strlen(g_gear);
+    if (std::strncmp(name, g_gear, n) == 0 && name[n] == '_' && name[n + 2] == '_' && name[n + 3] == '0') {
+      name[n + 3] = '9';
+      REXLOG_DEBUG("[gear] {}", name);
+    }
+    return;
+  }
   if (g_set < 0) return;
   char* name = reinterpret_cast<char*>(GuestHost(base, out));
   if (UseSet(name, "rendering/jersey/texlib_1_", g_set) || UseSet(name, "jersey_1_", g_set) ||
@@ -393,4 +405,33 @@ extern "C" REX_FUNC(sub_826D5B90) {
       colours[i * 4 + c] = __builtin_bswap32(bits);
     }
   }
+}
+
+// Gear models (stick, its tape, pants), by name: a player with their own gear gets variant 9
+// (built by nhl3on3_roster.cpp), e.g. rendering/stick/stick_0_9_<hand>_0_0_<lod>.
+namespace {
+template <typename F>
+void WithGear(PPCContext& ctx, uint8_t* base, F original, const char* prefix, bool nhl3on3::JerseyPlayer::*wears) {
+  const nhl3on3::JerseyPlayer* own = OwnJersey(base, Load32(base, ctx.r3.u32 + 0xB8));
+  if (!own || !(own->*wears)) {
+    original(ctx, base);
+    return;
+  }
+  g_gear = prefix;
+  original(ctx, base);
+  g_gear = nullptr;
+}
+}  // namespace
+
+extern "C" REX_FUNC(__imp__sub_826CE0B8);
+extern "C" REX_FUNC(sub_826CE0B8) {
+  WithGear(ctx, base, __imp__sub_826CE0B8, "rendering/stick/stick", &nhl3on3::JerseyPlayer::mop);
+}
+extern "C" REX_FUNC(__imp__sub_826CE4C0);
+extern "C" REX_FUNC(sub_826CE4C0) {
+  WithGear(ctx, base, __imp__sub_826CE4C0, "rendering/stick/sticktape", &nhl3on3::JerseyPlayer::mop);
+}
+extern "C" REX_FUNC(__imp__sub_826DB4F8);
+extern "C" REX_FUNC(sub_826DB4F8) {
+  WithGear(ctx, base, __imp__sub_826DB4F8, "rendering/pant/pant", &nhl3on3::JerseyPlayer::tutu);
 }

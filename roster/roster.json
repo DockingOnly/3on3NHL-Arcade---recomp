@@ -626,6 +626,11 @@
       "face": "secrets/toxie_face.png",
       "head": "Milan Lucic",
       "helmet": false,
+      "jersey": "secrets/toxie_jersey.png",
+      "pants": "secrets/toxie_pants.png",
+      "socks": "secrets/toxie_socks.png",
+      "kit_colors": "#151515 #f2f2f2 #f2f2f2",
+      "gear": "mop tutu",
       "swaps_with": "Matty Beniers",
       "swaps_with_original": "Nikolai Antropov",
       "unlock": {
