@@ -11,7 +11,7 @@
 //
 // The overlay (frame rate, the paused card) is an ImGui dialog that only exists while it has
 // something to show: with any dialog up the presenter draws the UI layer every frame, which the
-// game shouldn't pay for when nothing is there. Toasts are Dock UI's (src/dock), which works
+// game shouldn't pay for when nothing is there. Toasts are Dock UI's (thirdparty/dock-ui), which works
 // the same way.
 
 #include "nhl3on3_overlay.h"

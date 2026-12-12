@@ -44,10 +44,6 @@ set(NHL3ON3_SOURCES
     src/nhl3on3_gear.cpp
     src/nhl3on3_rw4.cpp
     src/nhl3on3_secrets.cpp
-    # --- Dock UI: the overlays' shared look (game-agnostic) ---
-    src/dock/dock_ui.cpp
-    src/dock/dock_toasts.cpp
-    src/dock/dock_achievements.cpp
 )
 
 if(WIN32)
@@ -57,6 +53,11 @@ else()
 endif()
 
 rexglue_setup_target(nhl3on3 GPU_PLUGINS xenos)
+
+# Dock UI: the overlays' shared look (toasts, achievements panel, glass), shared with the other
+# recomps (thirdparty/dock-ui, https://github.com/DockingOnly/dock-ui).
+add_subdirectory(thirdparty/dock-ui)
+target_link_libraries(nhl3on3 PRIVATE dock_ui_rex)
 
 # Online play uses Winsock on Windows; BSD sockets are in libc on Linux.
 if(WIN32)

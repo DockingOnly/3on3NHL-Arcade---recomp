@@ -108,7 +108,7 @@ class Nhl3on3App : public rex::ReXApp {
     SetGuestFrameStats(nhl3on3::GuestFrameStats);
     nhl3on3::SetOverlayRuntime(runtime(), user_data_root());
     nhl3on3::SetAchievementsOpener([this] { ToggleAchievements(); });
-    // Toasts (Dock UI, src/dock) wait for the game's first frame.
+    // Toasts (Dock UI, thirdparty/dock-ui) wait for the game's first frame.
     dock::SetupToasts(
         imgui_drawer(), immediate_drawer(), runtime(),
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); },
@@ -148,7 +148,7 @@ class Nhl3on3App : public rex::ReXApp {
   // The game pauses while its window is in the background (pause_on_focus_loss).
   void OnWindowFocusChanged(bool focused) override { nhl3on3::OnFocusChanged(focused); }
 
-  // --- Dock UI (src/dock): the overlays' shared look --------------------------------------
+  // --- Dock UI (thirdparty/dock-ui): the overlays' shared look --------------------------------------
 
   // Segoe UI in four faces, baked at the UI scale (this runs again when the scale changes).
   void OnConfigureFonts(ImFontAtlas* atlas) override {
