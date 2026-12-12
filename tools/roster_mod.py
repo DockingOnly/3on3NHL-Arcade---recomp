@@ -184,16 +184,19 @@ def cmd_slots(args: argparse.Namespace) -> int:
 # star, 2008-09 rosters). Optional: "face" (1024x1024) and "hair" (256x256) texture PNGs,
 # "head" (the arcade star whose head and hair shapes it uses), "hair_color" ("#rrggbb":
 # recolours that star's hair; a hair PNG replaces it instead), "helmet": false and
-# "mask_shape" (a PNG over the face map's UVs, white where a painted mask covers the face:
-# the head model is made a hard shell there; tools/paint_secret_faces.py writes KC's) and
+# "mask_shape" (a PNG over the face map's UVs, red where a painted mask covers the face, green
+# for the mask's sculpt: the head model is made a hard shell standing off the face there),
+# or "mask_model" (a 3D mask fitted to the head, from tools/fit_secret_mask.py, which also
+# bakes the mask into the face PNG; KC's, with "mask_credit" for its author and licence) and
 # "jersey" (a 1024x1024 PNG on the game's jersey layout, with <name>_spec.png for shine and
 # <name>_height.png for relief beside it; tools/paint_secret_jersey.py writes Happy's) with
 # "kit_colors" ("#base #trim #second": recolours the pants, socks and gloves to match; works
-# without a jersey too) and "gear" ("mop", "tutu" or both, space-separated: a mop for a
-# stick, a tutu over the pants; the loader makes them from the game's own models), "pants"
+# without a jersey too) and "gear" ("mop", "tutu", "bag", space-separated: a mop for a
+# stick, a tutu over the pants, a bag of bats on the back, coloured from swatches on the
+# player's own jersey map; the loader makes them from the game's own models), "pants"
 # and "socks" (512x512 PNGs on the pant and sock layouts, in place of the recoloured ones; they
 # need kit_colors, which still colours the gloves; tools/paint_secret_clothes.py writes
-# Toxie's jersey, pants and socks).
+# Toxie's and KC's jersey, pants and socks).
 # Unlocks are saved in nhl3on3.toml (unlocked_secrets).
 UNLOCK_METHODS = ["code", "achievement", "wins"]
 CODE_BUTTONS = ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "LB", "RB", "LT", "RT",
@@ -203,7 +206,7 @@ ACHIEVEMENTS = ["brickwall", "doubleup", "iceman", "juggernaut", "laserbeam", "l
                 "overandout", "racetovictory", "scorebig", "superspeed", "teamplayer",
                 "trickster"]
 SECRET_FIELDS = FIELDS + ["id", "swaps_with", "swaps_with_original", "unlock", "hint", "face",
-                          "hair", "hair_color", "mask_shape", "head", "helmet", "headshot_credit",
+                          "hair", "hair_color", "mask_shape", "mask_model", "mask_credit", "head", "helmet", "headshot_credit",
                           "headshot_source", "jersey", "kit_colors", "gear", "pants", "socks"]
 # Arcade stars that aren't on the Play Now switch list: a secret swapping with one of them
 # never shows up.
@@ -281,11 +284,12 @@ def check_secrets(secrets, players, root, errors, warnings):
             errors.append(f"{who}: hair_color must be #rrggbb")
         if "kit_colors" in s and not re.fullmatch(r"#[0-9a-fA-F]{6}( #[0-9a-fA-F]{6}){2}", str(s["kit_colors"])):
             errors.append(f"{who}: kit_colors must be three #rrggbb colours, space-separated")
-        if "gear" in s and (not str(s["gear"]).split() or set(str(s["gear"]).split()) - {"mop", "tutu"}):
-            errors.append(f"{who}: gear must be \"mop\", \"tutu\" or both, space-separated")
+        if "gear" in s and (not str(s["gear"]).split() or set(str(s["gear"]).split()) - {"mop", "tutu", "bag"}):
+            errors.append(f"{who}: gear must be any of \"mop\", \"tutu\", \"bag\", space-separated")
         if (s.get("pants") or s.get("socks")) and not s.get("kit_colors"):
             errors.append(f"{who}: pants and socks need kit_colors (it colours the gloves)")
         for key, size in (("face", "1024x1024"), ("hair", "256x256"), ("mask_shape", "any size"),
+                          ("mask_model", "from tools/fit_secret_mask.py"),
                           ("jersey", "1024x1024"), ("pants", "512x512"), ("socks", "512x512")):
             art = str(s.get(key) or "")
             if art and not (root / art).is_file():

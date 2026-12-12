@@ -868,8 +868,9 @@ int MaskShell(Bytes& file, const Bytes& rgba, int width, int height) {
   // How much of the mask covers each vertex, from the shape's red channel at its UV.
   const size_t n = m.vcount;
   std::vector<Vec3> pos(n);
-  std::vector<double> u(n), v(n), cover(n);
+  std::vector<double> u(n), v(n), cover(n), relief(n);
   auto shape = [&](int x, int y) { return rgba[(size_t(y) * width + x) * 4] / 255.0; };
+  auto sculpt = [&](int x, int y) { return rgba[(size_t(y) * width + x) * 4 + 1] / 255.0; };
   for (size_t i = 0; i < n; ++i) {
     const size_t at = m.verts + i * m.stride;
     pos[i] = {GetF(file, at + pos_off), GetF(file, at + pos_off + 4), GetF(file, at + pos_off + 8)};
@@ -881,11 +882,14 @@ int MaskShell(Bytes& file, const Bytes& rgba, int width, int height) {
     cover[i] = pos[i][2] > 0 ? shape(x0, y0) * (1 - ax) * (1 - ay) + shape(x0 + 1, y0) * ax * (1 - ay) +
                                    shape(x0, y0 + 1) * (1 - ax) * ay + shape(x0 + 1, y0 + 1) * ax * ay
                              : 0.0;
+    relief[i] = sculpt(x0, y0) * (1 - ax) * (1 - ay) + sculpt(x0 + 1, y0) * ax * (1 - ay) +
+                sculpt(x0, y0 + 1) * (1 - ax) * ay + sculpt(x0 + 1, y0 + 1) * ax * ay;
   }
 
   // The shell: a smooth surface z = f(x, y), symmetric left to right, fitted to the face
-  // under the mask. Features are kept at a fifth of their depth (a little more along the
-  // nose, for a ridge), and the shell sits 3 mm out from the face.
+  // under the mask. It stands 1 cm out from the face, keeps a tenth of the face's features,
+  // and takes the mask's own sculpt (brows, nose, a jutting muzzle) from the shape's green
+  // channel, up to 2.4 cm further out. The eye holes stay on the face, as deep sockets.
   std::vector<std::array<double, 7>> rows;
   std::vector<double> zs;
   for (size_t i = 0; i < n; ++i) {
@@ -902,10 +906,7 @@ int MaskShell(Bytes& file, const Bytes& rgba, int width, int height) {
     const auto b = ShellBasis(pos[i][0], pos[i][1]);
     double f = 0;
     for (size_t k = 0; k < b.size(); ++k) f += b[k] * c[k];
-    const double ridge = std::exp(-std::pow((u[i] - 0.5) / 0.025, 2)) * std::clamp((v[i] - 0.29) / 0.03, 0.0, 1.0) *
-                         std::clamp((0.45 - v[i]) / 0.03, 0.0, 1.0);
-    const double keep = 0.2 + 0.35 * ridge;
-    const double target = f + 0.003 + keep * (pos[i][2] - f);
+    const double target = f + 0.010 + 0.024 * relief[i] + 0.1 * (pos[i][2] - f);
     moved[i][2] = pos[i][2] + cover[i] * (target - pos[i][2]);
     ++count;
   }
@@ -1010,10 +1011,30 @@ struct MeshLayout {
   uint32_t vcount = 0, icount = 0;
 };
 
-MeshLayout Layout(const Bytes& file, const std::vector<Section>& secs) {
+// The names of a model's meshes, in file order ("geo_<name>Shape.VertexBuffer").
+std::vector<std::string> MeshNames(const Bytes& file) {
+  std::vector<std::string> names;
+  const std::string text(file.begin(), file.end());
+  const std::string tail = "Shape.VertexBuffer";
+  for (size_t at = text.find(tail); at != std::string::npos; at = text.find(tail, at + 1)) {
+    const size_t geo = text.rfind("geo_", at);
+    if (geo != std::string::npos && at - geo < 64) names.push_back(text.substr(geo + 4, at - geo - 4));
+  }
+  return names;
+}
+
+// The layout of the model's only mesh, or (with `name`) of its mesh of that name.
+MeshLayout Layout(const Bytes& file, const std::vector<Section>& secs, const std::string* name = nullptr) {
   MeshLayout l;
   size_t meshes = 0;
   bool desc = false;
+  size_t want = 0;
+  if (name) {
+    const auto names = MeshNames(file);
+    const auto it = std::find(names.begin(), names.end(), *name);
+    if (it == names.end()) throw std::runtime_error("model has no " + *name + " mesh");
+    want = size_t(it - names.begin());
+  }
   for (size_t k = 0; k < secs.size(); ++k) {
     const Section& s = secs[k];
     if (s.type == kVertexDesc) {
@@ -1029,7 +1050,8 @@ MeshLayout Layout(const Bytes& file, const std::vector<Section>& secs) {
         else if (usage == 1) l.weights = off;
       }
     } else if (s.type == kMeshSection) {
-      ++meshes;
+      if (name && meshes++ != want) continue;
+      if (!name) ++meshes;
       l.mesh_at = s.at;
       l.vcount = Get32(file, s.at + 4);
       l.icount = Get32(file, s.at + 12);
@@ -1037,7 +1059,7 @@ MeshLayout Layout(const Bytes& file, const std::vector<Section>& secs) {
       l.vb_index = Get32(file, s.at + 20);
     }
   }
-  if (!desc || meshes != 1 || l.vb_index == 0 || l.vb_index >= secs.size() || l.ib_index >= secs.size() ||
+  if (!desc || (name ? meshes <= want : meshes != 1) || l.vb_index == 0 || l.vb_index >= secs.size() || l.ib_index >= secs.size() ||
       secs[l.vb_index].type != kVertexBuffer || secs[l.ib_index].type != kIndexBuffer ||
       secs[l.vb_index - 1].type != kBlob) {
     throw std::runtime_error("not a single-mesh model");
@@ -1057,9 +1079,18 @@ size_t Align(size_t v, size_t a) { return (v + a - 1) / a * a; }
 
 }  // namespace
 
-Mesh ReadMesh(const Bytes& file) {
+Mesh ReadMesh(const Bytes& file) { return ReadMesh(file, std::string()); }
+void WriteMesh(Bytes& file, const Mesh& mesh) { WriteMesh(file, mesh, std::string()); }
+
+void HideMesh(Bytes& file, const std::string& name) {
   const auto secs = Sections(file);
-  const MeshLayout l = Layout(file, secs);
+  const MeshLayout l = Layout(file, secs, &name);
+  std::memset(file.data() + secs[l.iblob_index].at, 0, secs[l.iblob_index].size);
+}
+
+Mesh ReadMesh(const Bytes& file, const std::string& name) {
+  const auto secs = Sections(file);
+  const MeshLayout l = Layout(file, secs, name.empty() ? nullptr : &name);
   Mesh mesh;
   const size_t vb = secs[l.vblob_index].at, ib = secs[l.iblob_index].at;
   for (uint32_t v = 0; v < l.vcount; ++v) {
@@ -1092,9 +1123,9 @@ Mesh ReadMesh(const Bytes& file) {
   return mesh;
 }
 
-void WriteMesh(Bytes& file, const Mesh& mesh) {
+void WriteMesh(Bytes& file, const Mesh& mesh, const std::string& name) {
   const auto secs = Sections(file);
-  const MeshLayout l = Layout(file, secs);
+  const MeshLayout l = Layout(file, secs, name.empty() ? nullptr : &name);
   if (mesh.vertices.size() >= 0xFFFF || mesh.triangles.size() % 3) throw std::runtime_error("mesh too large");
 
   // Tangents from the UVs, per vertex.

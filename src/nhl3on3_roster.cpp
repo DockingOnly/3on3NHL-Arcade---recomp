@@ -124,6 +124,7 @@ struct Secret {
   std::string method, value, hint;  // unlock: code / achievement / wins
   std::string face, hair;           // PNGs in roster/: face (1024x1024) and hair (256x256) maps
   std::string mask_shape;           // PNG in roster/: where a painted mask makes the face a hard shell
+  std::string mask_model;           // .bin in roster/: a 3D mask for the head (tools/fit_secret_mask.py)
   std::string hair_color;           // "#rrggbb": recolours the borrowed hair (a hair PNG wins)
   std::string head;                 // arcade star whose head and hair shapes it uses
   bool helmet = true;
@@ -135,7 +136,8 @@ struct Secret {
   // PNGs in roster/ in place of the recoloured pants (512x512, the pant layout) and socks
   // (512x512, the sock layout); they need kit_colors (which still colours the gloves).
   std::string pants, socks;
-  // Gear in place of the stock models, space-separated: "mop" (for a stick), "tutu".
+  // Gear in place of the stock models, space-separated: "mop" (for a stick), "tutu", "bag"
+  // (a bag of bats on the back; its colours are swatches on the player's own jersey map).
   std::string gear;
   bool Wears(const char* item) const { return (" " + gear + " ").find(std::string(" ") + item + " ") != std::string::npos; }
 };
@@ -1118,6 +1120,7 @@ std::vector<Secret> ParseSecrets(const std::string& text) {
         else if (key == "face") secret.face = Scalar(json);
         else if (key == "hair") secret.hair = Scalar(json);
         else if (key == "mask_shape") secret.mask_shape = Scalar(json);
+        else if (key == "mask_model") secret.mask_model = Scalar(json);
         else if (key == "hair_color") secret.hair_color = Scalar(json);
         else if (key == "head") secret.head = Scalar(json);
         else if (key == "helmet") secret.helmet = Scalar(json) != "false";
@@ -1248,6 +1251,41 @@ fs::path SecretFile(const fs::path& roster_dir, const std::string& name) {
   return name.empty() ? fs::path() : roster_dir / name;
 }
 
+// A mask model written by tools/fit_secret_mask.py: "MSK1", u32 vertex and triangle counts,
+// per vertex float3 position, float3 normal, float2 uv, then u32 x 3 per triangle (all
+// little-endian). Throws std::runtime_error if the file isn't one.
+rw4::Mesh ReadMaskModel(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  const Bytes data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  auto u32 = [&](size_t at) {
+    return uint32_t(data[at]) | uint32_t(data[at + 1]) << 8 | uint32_t(data[at + 2]) << 16 | uint32_t(data[at + 3]) << 24;
+  };
+  auto f32 = [&](size_t at) {
+    const uint32_t bits = u32(at);
+    float f;
+    std::memcpy(&f, &bits, 4);
+    return f;
+  };
+  if (data.size() < 12 || std::memcmp(data.data(), "MSK1", 4) != 0) throw std::runtime_error("not a mask model");
+  const size_t nv = u32(4), nt = u32(8);
+  if (nv >= 0xFFFF || data.size() < 12 + nv * 32 + nt * 12) throw std::runtime_error("mask model cut short");
+  rw4::Mesh mesh;
+  for (size_t i = 0; i < nv; ++i) {
+    const size_t at = 12 + i * 32;
+    rw4::MeshVertex v;
+    v.pos = {f32(at), f32(at + 4), f32(at + 8)};
+    v.normal = {f32(at + 12), f32(at + 16), f32(at + 20)};
+    v.uv = {f32(at + 24), f32(at + 28)};
+    mesh.vertices.push_back(v);
+  }
+  for (size_t i = 0; i < nt * 3; ++i) {
+    const uint32_t index = u32(12 + nv * 32 + i * 4);
+    if (index >= nv) throw std::runtime_error("mask model index out of range");
+    mesh.triangles.push_back(index);
+  }
+  return mesh;
+}
+
 // The files secret players bring, for the apply fingerprint and the online id (shipped:
 // the shipped portrait, not the player's own).
 std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>& secrets, bool shipped) {
@@ -1257,14 +1295,16 @@ std::string SecretsDigest(const fs::path& roster_dir, const std::vector<Secret>&
     return file ? std::to_string(Crc32Mpeg2(file->data(), file->size())) : "-";
   };
   // Bump when the way secret heads are built changes, so a game already set up builds
-  // them again (2: mask shells, 3: hair colours, 4-10: jerseys and kits, 11-20: gear and clothes).
-  std::string out = secrets.empty() ? "" : "secret-heads 20\n";
+  // them again (2: mask shells, 3: hair colours, 4-10: jerseys and kits, 11-24: gear, clothes
+  // and plain shirt backs, 25: sculpted mask shells, 26-27: the bag of bats, 28: 3D masks).
+  std::string out = secrets.empty() ? "" : "secret-heads 28\n";
   for (const auto& secret : secrets) {
     const fs::path shot = shipped ? ShippedHeadshot(roster_dir, secret.player.headshot)
                                   : HeadshotPath(roster_dir, secret.player.headshot);
     out += "secret " + secret.id + " " + crc_of(shot) + " " + crc_of(SecretFile(roster_dir, secret.face)) +
            " " + crc_of(SecretFile(roster_dir, secret.hair)) + " " +
            crc_of(secret.mask_shape.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_shape)) + " " +
+           crc_of(secret.mask_model.empty() ? fs::path() : SecretFile(roster_dir, secret.mask_model)) + " " +
            (secret.hair_color.empty() ? "-" : secret.hair_color) + "\n";
     if (!secret.jersey.empty()) {
       const fs::path colour = SecretFile(roster_dir, secret.jersey);
@@ -1766,6 +1806,24 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
           REXLOG_INFO("[roster]   secret {}: mask shell from {} ({} vertices)", name, path.string(), moved);
         }
       }
+      if (!secret.mask_model.empty()) {
+        // A 3D mask, fitted to this head and with its look baked into the face PNG by
+        // tools/fit_secret_mask.py: added to the head mesh; the mouth behind it hidden.
+        const fs::path path = SecretFile(roster_dir, secret.mask_model);
+        if (!fs::is_regular_file(path, ec)) {
+          REXLOG_INFO("[roster]   secret {}: no mask model yet ({})", name, path.string());
+        } else if (!archive.Contains(HeadModel(slot.slot_id))) {
+          REXLOG_WARN("[roster]   secret {}: no head model for its mask", name);
+        } else {
+          const rw4::Mesh mask = ReadMaskModel(path);
+          Bytes model = archive.Read(HeadModel(slot.slot_id));
+          rw4::WriteMesh(model, MaskOnHead(rw4::ReadMesh(model, "head"), mask), "head");
+          rw4::HideMesh(model, "mouthbag");
+          archive.Put(HeadModel(slot.slot_id), std::move(model));
+          REXLOG_INFO("[roster]   secret {}: mask model from {} ({} vertices)", name, path.string(),
+                      mask.vertices.size());
+        }
+      }
       if (!secret.hair_color.empty() && archive.Contains(HairMap(slot.slot_id))) {
         // A colour for the borrowed hair. A hair PNG, painted below, replaces it.
         const std::string& hex = secret.hair_color;
@@ -1852,6 +1910,14 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
                                             height ? height->width : 0, height ? height->height : 0);
         rw4::EncodeRaster(lib, nm, cleaned, w, h);
       }
+      // No name or number on the back: the letters are cut from this font, so it goes clear.
+      {
+        const std::string font = "font" + set + "_cm";
+        int w = 0, h = 0;
+        Bytes letters = rw4::DecodeRaster(lib, font, w, h);
+        std::fill(letters.begin(), letters.end(), uint8_t(0));
+        rw4::EncodeRaster(lib, font, letters, w, h);
+      }
       archive.Put("rendering/jersey/texlib" + set + ".rx2", std::move(lib));
       if (!secret.kit_colors.empty()) BuildKit(archive, secret.kit_colors, library, own_pants, own_socks);
       REXLOG_INFO("[roster]   secret {}: jersey from {} (texlib{})", name, colour.string(), set);
@@ -1865,6 +1931,7 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
   // model variant 9, which nhl3on3_jersey.cpp points the wearer at.
   const bool mop = std::any_of(secret_slots.begin(), secret_slots.end(), [](const SecretSlot& s) { return s.secret->Wears("mop"); });
   const bool tutu = std::any_of(secret_slots.begin(), secret_slots.end(), [](const SecretSlot& s) { return s.secret->Wears("tutu"); });
+  const bool bag = std::any_of(secret_slots.begin(), secret_slots.end(), [](const SecretSlot& s) { return s.secret->Wears("bag"); });
   try {
     int built = 0;
     for (int hand = 0; mop && hand < 2; ++hand) {
@@ -1895,7 +1962,37 @@ void Apply(const fs::path& game_dir, const fs::path& roster_path, const std::vec
         }
       }
     }
-    if (built) REXLOG_INFO("[roster]   secret gear: {} models{}{}", built, mop ? " (mop)" : "", tutu ? " (tutu)" : "");
+    // The bag goes on every jersey model a skater or goalie may wear: jersey_<a>_<b>_<c>_0_0_<d>_<e>_0_<lod>
+    // with b 0 or 1, as variant 9 or 8. Its colours: swatches tools/paint_secret_clothes.py
+    // puts in the jersey map's top-left corner (BAG_SWATCHES there).
+    const BagColours swatches{{0.035f, 0.035f}, {0.100f, 0.035f}, {0.165f, 0.035f},
+                              {0.035f, 0.100f}, {0.100f, 0.100f}, {0.165f, 0.100f},
+                              {0.035f, 0.165f}, {0.100f, 0.165f}, {0.165f, 0.165f}};
+    for (int a = 0; bag && a < 2; ++a) {
+      for (int b = 0; b < 2; ++b) {
+        for (int c = 0; c < 3; ++c) {
+          for (int d = 0; d < 4; ++d) {
+            for (int e = 0; e < 2; ++e) {
+              for (const int lod : {0, 2, 3}) {
+                auto name = [&](int variant) {
+                  return "rendering/jersey/jersey_" + std::to_string(a) + "_" + std::to_string(variant) + "_" +
+                         std::to_string(c) + "_0_0_" + std::to_string(d) + "_" + std::to_string(e) + "_0_" +
+                         std::to_string(lod) + ".rx2";
+                };
+                if (!archive.Contains(name(b))) continue;
+                Bytes model = archive.Read(name(b));
+                rw4::WriteMesh(model, BagOnJersey(rw4::ReadMesh(model), swatches));
+                archive.Put(name(9 - b), std::move(model));
+                ++built;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (built)
+      REXLOG_INFO("[roster]   secret gear: {} models{}{}{}", built, mop ? " (mop)" : "", tutu ? " (tutu)" : "",
+                  bag ? " (bag)" : "");
   } catch (const std::exception& error) {
     REXLOG_WARN("[roster]   secret gear not built: {}", error.what());
     heads_failed = true;
@@ -2074,6 +2171,7 @@ void ApplyRoster(const fs::path& game_dir) {
         player.jersey = library >= 0 && !secret.jersey.empty();
         player.mop = secret.Wears("mop");
         player.tutu = secret.Wears("tutu");
+        player.bag = secret.Wears("bag");
         if (player.kit) {
           const KitColors colors = ParseKitColors(secret.kit_colors);
           for (int c = 0; c < 3; ++c) {

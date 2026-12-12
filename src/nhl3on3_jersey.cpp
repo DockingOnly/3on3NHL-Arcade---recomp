@@ -6,6 +6,9 @@
 //   sub_826EBC98 / sub_826EBF68  "rendering/jersey/texlib_1_<t>_<t>"   the library to load
 //   sub_826DAC60                 "jersey_1_<t>_<t>_cm.Raster", _sm, _0_nm   in it
 //   sub_826DAFE0                 "font_1_<t>_<t>_cm.Raster"            name and number letters
+//   sub_826ECC58 / sub_826ECE70  each shader texture by kind, and its library: the letters
+//                                (kinds 6-8, font_1_<t>_<t>_cm/nm/sm) are named here too
+// The secret's library has its font cleared, so their back shows no name or number.
 // Each takes the skater (renderable; +0xB8 is its lineup slot, as for the helmet models in
 // nhl3on3_helmets.cpp). While one of them runs for a secret player with a jersey, the
 // formatter puts that player's own set k (2 on) in place of t, so the game loads
@@ -302,11 +305,13 @@ extern "C" REX_FUNC(sub_828B7F90) {
   const uint32_t out = ctx.r3.u32;
   __imp__sub_828B7F90(ctx, base);
   if (g_gear) {
-    // "<g_gear>_<a>_0_...": the stock variant 0 becomes the wearer's 9.
+    // "<g_gear>_<a>_0_...": the stock variant 0 becomes the wearer's 9 (and a jersey's
+    // variant 1, the only other one, becomes 8).
     char* name = reinterpret_cast<char*>(GuestHost(base, out));
     const size_t n = std::strlen(g_gear);
-    if (std::strncmp(name, g_gear, n) == 0 && name[n] == '_' && name[n + 2] == '_' && name[n + 3] == '0') {
-      name[n + 3] = '9';
+    if (std::strncmp(name, g_gear, n) == 0 && name[n] == '_' && name[n + 2] == '_' &&
+        (name[n + 3] == '0' || name[n + 3] == '1')) {
+      name[n + 3] = char('9' - (name[n + 3] - '0'));
       REXLOG_DEBUG("[gear] {}", name);
     }
     return;
@@ -332,6 +337,15 @@ extern "C" REX_FUNC(sub_826DAC60) { WithOwnSet(ctx, base, __imp__sub_826DAC60); 
 // The letters for the name and number on the back (font_1_<t>_<t>_cm.Raster).
 extern "C" REX_FUNC(__imp__sub_826DAFE0);
 extern "C" REX_FUNC(sub_826DAFE0) { WithOwnSet(ctx, base, __imp__sub_826DAFE0); }
+// The textures the jersey shader samples, by kind (sub_826ECC58); the name and number letters
+// (kinds 6 to 8) come from "font_<a>_<t>_<t>_<suffix>.Raster", named here with the team's set
+// and not through sub_826DAFE0, so a secret player with a jersey gets their own (clear) font.
+extern "C" REX_FUNC(__imp__sub_826ECC58);
+extern "C" REX_FUNC(sub_826ECC58) { WithOwnSet(ctx, base, __imp__sub_826ECC58); }
+// ... and the library each kind's raster is looked up in (sub_826ECE70): for the letters
+// (kinds 6-8) "rendering/jersey/texlib_<a>_<t>_<t>", the team's, unless redirected too.
+extern "C" REX_FUNC(__imp__sub_826ECE70);
+extern "C" REX_FUNC(sub_826ECE70) { WithOwnSet(ctx, base, __imp__sub_826ECE70); }
 // The pants' library and maps (pant_1_<t>_<t>_cm.Raster ...), and the socks' colour maps
 // (rendering/sock/sock_1_<v>_<t>_<t>_0_cm). Only a player with "kit_colors" has those built;
 // JerseyPlayers() lists only players whose kit was built when it's set.
@@ -407,7 +421,7 @@ extern "C" REX_FUNC(sub_826D5B90) {
   }
 }
 
-// Gear models (stick, its tape, pants), by name: a player with their own gear gets variant 9
+// Gear models (stick, its tape, pants, jersey), by name: a player with their own gear gets variant 9
 // (built by nhl3on3_roster.cpp), e.g. rendering/stick/stick_0_9_<hand>_0_0_<lod>.
 namespace {
 template <typename F>
@@ -434,4 +448,10 @@ extern "C" REX_FUNC(sub_826CE4C0) {
 extern "C" REX_FUNC(__imp__sub_826DB4F8);
 extern "C" REX_FUNC(sub_826DB4F8) {
   WithGear(ctx, base, __imp__sub_826DB4F8, "rendering/pant/pant", &nhl3on3::JerseyPlayer::tutu);
+}
+// The jersey model ("rendering/jersey/jersey_%i_%i_%i_0_0_%i_%i_0_%i", fmt 0x820E04D4): the
+// second digit is 0 or 1, and a player with a bag gets 9 or 8.
+extern "C" REX_FUNC(__imp__sub_826DB9F0);
+extern "C" REX_FUNC(sub_826DB9F0) {
+  WithGear(ctx, base, __imp__sub_826DB9F0, "rendering/jersey/jersey", &nhl3on3::JerseyPlayer::bag);
 }

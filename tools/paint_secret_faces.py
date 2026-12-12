@@ -15,6 +15,7 @@ Frolov's hair covers down to y~220-270, Lecavalier's leaves the map visible up t
 Phaneuf's up to y~140.
 
 Usage: paint_secret_faces.py [happy] [kc] [toxie] [--out DIR]
+(KC's face then needs tools/fit_secret_mask.py run on it, to bake his mask in.)
 
 Needs numpy and OpenCV (pip install numpy opencv-python).
 """
@@ -362,6 +363,12 @@ def cracks(cv, n, box, dark=(0.35, 0.4, 0.25), weight=None, steps=(6, 16), width
     cv.multiply(dark, m, 0.9)
 
 
+# KC wears a 3D mask (roster.json "mask_model"), not a painted one: his face is painted bare
+# and tools/fit_secret_mask.py bakes the mask into it afterwards. False paints the old mask
+# (with its shape for the mask shell, roster.json "mask_shape").
+KC_MASK_MODEL = True
+
+
 def kc():
     cv = Canvas(2)
     skin(cv, (0.8, 0.62, 0.52), blotch=0.06)
@@ -369,23 +376,37 @@ def kc():
     face_shading(cv, 0.8)
     ears(cv)
     stubble(cv, (0.12, 0.1, 0.09), density=0.18, alpha=0.4, shadow=0.25)
-    hair_region(cv, (190, 0, 300), (300, 592), (0.07, 0.06, 0.055), streak=0.7)
+    # In game the head is drawn over its hair, so this painted scalp shows through as part of
+    # the hair, and the skin shader adds a warm dark brown (~50,43,38) to it whatever it is
+    # painted: a touch of blue-green here evens that out to a neutral charcoal.
+    hair_region(cv, (190, 0, 300), (300, 592), (0.0, 0.008, 0.016), streak=0.7)
 
     def swept(rng):                                        # strands combed back from the mask
         x = rng.uniform(250, 774)
         y = rng.uniform(20, 185)
         return x, y, -np.pi / 2 + (x - CX) / 700 + rng.normal(0, 0.12), rng.uniform(20, 60)
-    cv.hairs(1600, swept, (0.03, 0.025, 0.025), 0.8, 1.0)
-    cv.hairs(500, swept, (0.2, 0.17, 0.15), 0.45, 1.0)
+    cv.hairs(1600, swept, (0.0, 0.0, 0.005), 0.8, 1.0)
+    cv.hairs(500, swept, (0.035, 0.035, 0.045), 0.45, 1.0)    # faint sheen
+    if KC_MASK_MODEL:
+        # The mask is a 3D model (tools/fit_secret_mask.py), which bakes its own look into the
+        # face here under it: the face is left bare, with a shadowed brow and eyes for the holes.
+        eyes(cv, sock=1.4)
+        brows(cv, (0.04, 0.035, 0.035), thick=1.2)
+        nose(cv)
+        lips(cv, (0.62, 0.42, 0.38), (0.66, 0.46, 0.42))
+        return cv
 
-    # The mask: a flat, faceted grey street-hockey mask, wide across the brow, straight down
-    # the cheeks and cut in to a squared-off chin. Angry eye cut-outs, a nose ridge and three
-    # slots over the mouth.
-    outline = sym([(512, 138), (380, 142), (284, 152), (276, 260), (280, 420), (290, 520),
-                   (326, 592), (396, 652), (462, 682), (512, 688)])
+    # The painted mask (before the 3D one), after the 1990 film's: wide across the brow, the cheeks sloping in hard below
+    # the cheekbones to a narrow, squared-off muzzle that juts out over the mouth. Angry eye
+    # cuts under a heavy brow, a nose ridge running down into the muzzle, three tall slots in
+    # its front. (The top corners stop short of the temples: the long hair falls over them.)
+    outline = sym([(512, 138), (388, 146), (306, 166), (294, 262), (292, 380), (318, 468),
+                   (380, 548), (428, 618), (440, 690), (512, 698)])
     mask = cv.poly(outline, 1.2)
-    cv.multiply((0.5, 0.46, 0.44), cv.line(outline + [outline[0]], 12, 7) * (1 - mask), 0.8)
-    grey = np.array((0.8, 0.8, 0.78), np.float32)
+    # Just outside the edge the head rises to the shell, which stands off the face: a shadow
+    # band there reads as the gap under the mask rather than stretched skin.
+    cv.multiply((0.25, 0.22, 0.21), cv.line(outline + [outline[0]], 30, 14) * (1 - mask), 0.9)
+    grey = np.array((0.93, 0.93, 0.9), np.float32)       # white, as on the 1990 film's mask
     shade = 1 - 0.14 * np.clip(np.hypot((XX - 512) / 240, (YY - 420) / 260) - 0.5, 0, 1)
     wear = cv.noise(80, 4)
     body = grey[None, None] * (shade * (0.95 + 0.08 * wear))[..., None]
@@ -427,12 +448,24 @@ def kc():
         cv.over((0.02, 0.02, 0.02), cv.line(hole_pts + [hole_pts[0]], 4, 0.8), 0.95)
 
     SHAPES["kc"] = cv.poly(outline, 0) * (1 - holes)
+    # Its sculpt (MaskShell's green channel, 1 = 2.4 cm out on top of the 1 cm shell): a
+    # brow ridge over each eye cut, a nose ridge, and the muzzle standing well out.
+    relief = np.zeros((W, W), np.float32)
+    for side in (lambda p: p, mirror):
+        relief = np.maximum(relief, 0.32 * cv.line(side([(486, 330), (420, 304), (330, 282)]), 34, 30))
+    nose_ridge = cv.poly([(492, 290), (532, 290), (548, 470), (476, 470)], 0) * np.clip((YY - 280) / 190, 0, 1)
+    relief = np.maximum(relief, 0.55 * nose_ridge)
+    muzzle = cv.poly([(452, 452), (572, 452), (590, 560), (574, 664), (450, 664), (434, 560)], 0)
+    relief = np.maximum(relief, 1.0 * muzzle)
+    relief = blur(relief, 14)
+    RELIEF["kc"] = relief * SHAPES["kc"]
 
-    # Three mouth slots.
-    for x in (474, 512, 550):
-        slot = (cv.poly([(x - 7, 488), (x + 7, 488), (x + 7, 596), (x - 7, 596)], 0.8)
-                + cv.ellipse((x, 488), (7, 7), 0.8) + cv.ellipse((x, 596), (7, 7), 0.8))
-        cv.tint((0.06, 0.06, 0.06), cv.line([(x - 8, 604), (x + 8, 604)], 3, 2) * mask)
+    # Three mouth slots: wide bars like the film mask's, so they still read at game distance.
+    for x in (470, 512, 554):
+        hw = 11
+        slot = (cv.poly([(x - hw, 484), (x + hw, 484), (x + hw, 604), (x - hw, 604)], 0.8)
+                + cv.ellipse((x, 484), (hw, hw), 0.8) + cv.ellipse((x, 604), (hw, hw), 0.8))
+        cv.tint((0.06, 0.06, 0.06), cv.line([(x - hw - 1, 614), (x + hw + 1, 614)], 3, 2) * mask)
         cv.over((0.05, 0.05, 0.05), np.clip(slot, 0, 1), 1.0)
 
     # Scuffs, scratches and grime in the recesses.
@@ -445,17 +478,20 @@ def kc():
                 cv.line(pts, 1.2, 0.5) * mask, 0.7)
     cv.multiply((0.55, 0.55, 0.55), cv.line(outline + [outline[0]], 4, 1.5) * mask, 0.7)  # rim
 
-    # Brown straps: one over the top of the head, one at each temple, riveted to the mask.
+    # Brown straps: one up over the top of the head, and a short tab at each temple that runs
+    # under the hair (painted round the back of the head, it read as a headband in game).
     leather = (0.42, 0.27, 0.15)
-    straps = [[(512, 150), (512, 90), (512, 0)],
-              [(286, 240), (230, 236), (140, 232), (0, 230)],
-              [(738, 240), (794, 236), (884, 232), (1024, 230)]]
+    # The top one stops short of the map's top edge: the crown of the head maps there, and a
+    # strap painted to the edge stretches into a patch over the top of the hair.
+    straps = [[(512, 150), (512, 110), (512, 80)],
+              [(300, 240), (262, 238), (225, 236)],
+              [(724, 240), (762, 238), (799, 236)]]
     for pts in straps:
         band = cv.line(pts, 30, 0.8)
         cv.over(leather, band, 1.0)
         cv.multiply((0.6, 0.55, 0.5), cv.line(pts, 30, 0.8) - cv.line(pts, 22, 0.8), 0.8)
         cv.tint((0.05, 0.03, 0.01), (cv.noise(12, 2) - 0.5) * band)
-    for (x, y) in [(512, 162), (296, 240), (728, 240)]:
+    for (x, y) in [(512, 162), (310, 240), (714, 240)]:
         cv.over((0.25, 0.22, 0.2), cv.ellipse((x, y), (8, 8), 1.0), 1.0)
         cv.over((0.7, 0.68, 0.64), cv.ellipse((x - 1.5, y - 1.5), (4, 4), 1.0), 1.0)
     return cv
@@ -547,12 +583,17 @@ PAINTERS = {"happy": happy, "kc": kc, "toxie": toxie}
 # into a hard shell there (roster.json "mask_shape"). White = the shell, black = not (eye
 # holes included). Set by the painters that have one.
 SHAPES = {}
+RELIEF = {}
 
 
-def save_shape(shape, path, size=256):
-    out = cv2.resize(np.clip(shape, 0, 1), (size, size), interpolation=cv2.INTER_AREA)
-    out = np.round(out * 255).astype(np.uint8)
-    cv2.imwrite(str(path), cv2.cvtColor(out, cv2.COLOR_GRAY2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 9])
+def save_shape(shape, path, relief=None, size=256):
+    """Red: where the mask covers the face; green: its sculpt (see MaskShell)."""
+    def fit(m):
+        m = cv2.resize(np.clip(m, 0, 1), (size, size), interpolation=cv2.INTER_AREA)
+        return np.round(m * 255).astype(np.uint8)
+    red = fit(shape)
+    green = fit(relief) if relief is not None else np.zeros_like(red)
+    cv2.imwrite(str(path), cv2.merge([np.zeros_like(red), green, red]), [cv2.IMWRITE_PNG_COMPRESSION, 9])
 
 
 def main():
@@ -570,7 +611,7 @@ def main():
         PAINTERS[name]().save(out / f"{name}_face.png")
         print("painted", out / f"{name}_face.png")
         if name in SHAPES:
-            save_shape(SHAPES[name], out / f"{name}_mask.png")
+            save_shape(SHAPES[name], out / f"{name}_mask.png", RELIEF.get(name))
             print("mask shape", out / f"{name}_mask.png")
 
 

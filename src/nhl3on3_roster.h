@@ -47,6 +47,7 @@ struct JerseyPlayer {
   bool jersey = false;     // wears the set's jersey (else only its kit)
   bool mop = false;        // a mop for a stick (stick_0_9_*, sticktape_0_9_* blank)
   bool tutu = false;       // a tutu over the pants (pant_0_9_*)
+  bool bag = false;        // a bag of bats on the back (jersey_<a>_9_* / _8_* for variants 0 / 1)
 };
 // Set by ApplyRoster.
 const std::vector<JerseyPlayer>& JerseyPlayers();

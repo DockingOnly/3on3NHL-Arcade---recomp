@@ -48,10 +48,10 @@ void TintTexture(std::vector<uint8_t>& file, float r, float g, float b);
 std::vector<uint8_t> BlankModel(const std::vector<uint8_t>& file);
 
 // Turns the face of a player head model (head_<id>.rx2) into a hard mask shell where `rgba`
-// (a mask shape over the face map's UVs, white = shell, width x height RGBA8) covers it: the
-// face is pushed onto a smooth surface just in front of it (keeping a fifth of its features
-// and a low nose ridge), its normals are rebuilt, the shell is bound to the head bone alone
-// and the inside of the mouth is hidden. Returns the vertices moved. Throws
+// (a mask shape over the face map's UVs, width x height RGBA8: red = shell, green = the
+// mask's sculpt, 255 for 2.4 cm out) covers it: the face is pushed onto a smooth surface
+// 1 cm in front of it (keeping a tenth of its features) plus the sculpt, its normals are
+// rebuilt, the shell is bound to the head bone alone and the inside of the mouth is hidden. Returns the vertices moved. Throws
 // std::runtime_error if `file` isn't a player head this understands.
 int MaskShell(std::vector<uint8_t>& file, const std::vector<uint8_t>& rgba, int width, int height);
 
@@ -75,5 +75,14 @@ Mesh ReadMesh(const std::vector<uint8_t>& file);
 // vertices and triangles; tangents are rebuilt from the UVs. Throws std::runtime_error if
 // the model isn't one or the mesh has more than 65535 vertices.
 void WriteMesh(std::vector<uint8_t>& file, const Mesh& mesh);
+
+// The same for the mesh called `name` ("geo_<name>Shape") of a model with several, such as a
+// player head's "head" (the others: leye, reye, mouthbag). Throws std::runtime_error if
+// there is no such mesh.
+Mesh ReadMesh(const std::vector<uint8_t>& file, const std::string& name);
+void WriteMesh(std::vector<uint8_t>& file, const Mesh& mesh, const std::string& name);
+
+// Draws the mesh called `name` as nothing (its indices cleared).
+void HideMesh(std::vector<uint8_t>& file, const std::string& name);
 
 }  // namespace nhl3on3::rw4

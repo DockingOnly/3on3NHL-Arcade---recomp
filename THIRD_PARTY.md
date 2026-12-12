@@ -20,6 +20,16 @@ The release contains code from these projects. Their license texts are in
 | [3on3ArcadeRecomp](https://github.com/startupandhold/3on3ArcadeRecomp) by startupandhold (online play: Xbox LIVE/XNet emulation, tunnel client, lockstep relay, team lobby; roster loader; front-end mod and its patcher; saved in-game options; menu text overrides and intro skip) | MIT | `nhl3on3.exe` |
 | [stb_image](https://github.com/nothings/stb) by Sean Barrett (`thirdparty/stb_image.h`, roster-pack art) | MIT or public domain (MIT chosen) | `nhl3on3.exe` |
 
+## Art
+
+KC's hockey mask (`roster/secrets/kc_mask_model.bin`, and the mask baked into
+`roster/secrets/kc_face.png`) is adapted from
+["Casey Jones mask (TMNT)"](https://sketchfab.com/3d-models/casey-jones-mask-tmnt-65a664a1f6804809824da99bf81f2911)
+by [jcwiki](https://sketchfab.com/jcwiki), licensed under
+[CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changes: scaled, tilted and bent to
+fit the game's head model, its texture baked into the face map, the mesh made two-sided
+(`tools/fit_secret_mask.py`).
+
 The dedicated server in [`server/`](server/README.md) (not part of the release) is taken from
 [3on3ArcadeRecomp](https://github.com/startupandhold/3on3ArcadeRecomp) by startupandhold
 (MIT), commit `fa2120f`. The Oracle Cloud setup in `server/deploy/oracle/` is this port's own.

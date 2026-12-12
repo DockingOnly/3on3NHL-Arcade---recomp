@@ -6,6 +6,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <utility>
 #include <stdexcept>
 #include <vector>
 
@@ -48,7 +50,7 @@ rw4::MeshVertex Vertex(const V3& pos, const V3& normal, float u, float v, const 
 // A tube along `path` with `sides` sides and per-point radius; its vertices and triangles
 // go on `mesh`. A zero radius at the end closes it to a point.
 void Tube(rw4::Mesh& mesh, const std::vector<V3>& path, const std::vector<float>& radius, int sides, float u,
-          float v, const rw4::MeshVertex& skin) {
+          float v, const rw4::MeshVertex& skin, const std::vector<rw4::MeshVertex>* skins = nullptr) {
   const uint32_t first = uint32_t(mesh.vertices.size());
   V3 side = Unit(Cross(Sub(path.back(), path.front()), V3{0, 1, 0}));
   if (Dot(side, side) < 0.5f) side = {1, 0, 0};
@@ -58,7 +60,7 @@ void Tube(rw4::Mesh& mesh, const std::vector<V3>& path, const std::vector<float>
     for (int s = 0; s < sides; ++s) {
       const float t = 2 * kPi * s / sides;
       const V3 out = Add(Mul(a, std::cos(t)), Mul(b, std::sin(t)));
-      mesh.vertices.push_back(Vertex(Add(path[i], Mul(out, radius[i])), out, u, v, skin));
+      mesh.vertices.push_back(Vertex(Add(path[i], Mul(out, radius[i])), out, u, v, skins ? (*skins)[i] : skin));
     }
   }
   for (uint32_t i = 0; i + 1 < path.size(); ++i) {
@@ -292,6 +294,256 @@ rw4::Mesh TutuOnPants(const rw4::Mesh& pants, float u, float v) {
       }
     }
   }
+  return mesh;
+}
+
+namespace {
+
+// A box with flat faces: centre, three unit axes and half sizes along them.
+void Box(rw4::Mesh& mesh, const V3& centre, const std::array<V3, 3>& axis, const V3& half, const BagColour& c,
+         const rw4::MeshVertex& skin) {
+  for (int k = 0; k < 3; ++k) {
+    for (const float sign : {-1.0f, 1.0f}) {
+      const V3 n = Mul(axis[k], sign);
+      const V3 a = Mul(axis[(k + 1) % 3], half[(k + 1) % 3]), b = Mul(axis[(k + 2) % 3], half[(k + 2) % 3]);
+      const V3 mid = Add(centre, Mul(n, half[k]));
+      const uint32_t first = uint32_t(mesh.vertices.size());
+      for (const auto& [sa, sb] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}})
+        mesh.vertices.push_back(Vertex(Add(mid, Add(Mul(a, sa), Mul(b, sb))), n, c.u, c.v, skin));
+      // Wound so the face looks along n: (a x b) is along +axis[k].
+      if (sign > 0) mesh.triangles.insert(mesh.triangles.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+      else mesh.triangles.insert(mesh.triangles.end(), {first, first + 2, first + 1, first, first + 3, first + 2});
+    }
+  }
+}
+
+}  // namespace
+
+rw4::Mesh BagOnJersey(const rw4::Mesh& jersey, const BagColours& colour) {
+  rw4::Mesh mesh = jersey;
+  const auto& in = jersey.vertices;
+  if (in.size() < 64) throw std::runtime_error("jersey model too small");
+  // The torso alone: the arms reach out sideways past |x| 0.22.
+  std::vector<const rw4::MeshVertex*> torso;
+  float bottom = 1e9f;
+  for (const auto& x : in) {
+    if (std::fabs(x.pos[0]) < 0.22f) torso.push_back(&x);
+    bottom = std::min(bottom, x.pos[1]);
+  }
+  if (torso.size() < 32) throw std::runtime_error("jersey without a torso");
+  // The shirt's surface: how far back (or forward) it reaches near (x, y), and its top near x.
+  auto surface = [&](float x, float y, float sign) {
+    for (float r = 0.04f; r < 0.3f; r *= 1.5f) {
+      float best = -1e9f;
+      for (const auto* v : torso)
+        if (std::fabs(v->pos[0] - x) < r && std::fabs(v->pos[1] - y) < r) best = std::max(best, sign * v->pos[2]);
+      if (best > -1e9f) return sign * best;
+    }
+    return 0.0f;
+  };
+  auto top = [&](float x) {
+    float best = -1e9f;
+    for (const auto* v : torso)
+      if (std::fabs(v->pos[0] - x) < 0.04f && std::fabs(v->pos[2]) < 0.12f) best = std::max(best, v->pos[1]);
+    return best;
+  };
+  auto side = [&](float y, float sign) {  // the torso's side at height y (sign -1 left, +1 right)
+    float best = 0;
+    for (const auto* v : torso)
+      if (std::fabs(v->pos[1] - y) < 0.04f && std::fabs(v->pos[2]) < 0.06f) best = std::max(best, sign * v->pos[0]);
+    return sign * best;
+  };
+  auto nearest = [&](const V3& p) {
+    return **std::min_element(torso.begin(), torso.end(), [&](const auto* a, const auto* b) {
+      return Dot(Sub(a->pos, p), Sub(a->pos, p)) < Dot(Sub(b->pos, p), Sub(b->pos, p));
+    });
+  };
+
+  // The bag: slung across the back from the left hip up to behind the right shoulder.
+  const float neck = top(0.0f);
+  // Chunky next to the players' big heads, and its top under the shoulder line, so that in
+  // the skating crouch what pokes out of it stays clear of the head.
+  const float r = 0.115f;
+  V3 lo{-0.12f, bottom + 0.09f, 0}, hi{0.12f, neck - 0.11f, 0};
+  // Straight, from its foot to its top, resting on the back (the baggy shirt may hide a little
+  // of it) and nowhere inside it: the line through the two ends, moved back past the shirt.
+  float need[9];
+  for (int i = 0; i <= 8; ++i) {
+    const float t = i / 8.0f;
+    need[i] = surface(lo[0] + t * (hi[0] - lo[0]), lo[1] + t * (hi[1] - lo[1]), -1) - 0.8f * r;
+  }
+  float zlo = need[0], zhi = need[8], over = 0;
+  for (int i = 0; i <= 8; ++i) over = std::max(over, zlo + (zhi - zlo) * i / 8.0f - need[i]);
+  zlo -= over;
+  zhi -= over;
+  lo[2] = zlo;
+  hi[2] = zhi;
+  const V3 axis = Unit(Sub(hi, lo));
+  const rw4::MeshVertex skin = nearest({0.0f, (lo[1] + hi[1]) / 2 + 0.08f, surface(0, (lo[1] + hi[1]) / 2 + 0.08f, -1)});
+
+  {
+    std::vector<V3> path;
+    std::vector<float> radius;
+    path.push_back(Add(lo, Mul(axis, -0.02f)));
+    radius.push_back(0.0f);
+    for (int i = 0; i <= 8; ++i) {
+      path.push_back(Add(lo, Mul(Sub(hi, lo), i / 8.0f)));
+      radius.push_back(r * (i == 0 ? 0.92f : 1.0f));
+    }
+    Tube(mesh, path, radius, 14, colour.bag.u, colour.bag.v, skin);
+    // Leather bands at the foot and round the top, the top flaring a little, and its inside.
+    const float length = std::sqrt(Dot(Sub(hi, lo), Sub(hi, lo)));
+    Tube(mesh, {Add(lo, Mul(axis, 0.02f)), Add(lo, Mul(axis, 0.07f))}, {r + 0.006f, r + 0.006f}, 14, colour.trim.u,
+         colour.trim.v, skin);
+    Tube(mesh, {Add(lo, Mul(axis, length * 0.55f)), Add(lo, Mul(axis, length * 0.55f + 0.03f))},
+         {r + 0.004f, r + 0.004f}, 14, colour.trim.u, colour.trim.v, skin);
+    Tube(mesh, {Add(hi, Mul(axis, -0.07f)), Add(hi, Mul(axis, 0.01f))}, {r + 0.007f, r + 0.014f}, 14, colour.trim.u,
+         colour.trim.v, skin);
+    Tube(mesh, {Add(hi, Mul(axis, -0.015f)), Add(hi, Mul(axis, -0.013f))}, {r + 0.01f, 0.0f}, 14, colour.inside.u,
+         colour.inside.v, skin);
+  }
+
+  // What's in it, poking out of the top: a baseball bat, a cricket bat and two golf clubs.
+  const V3 across = Unit(Cross(axis, V3{0, 0, 1}));   // along the bag's mouth, left-right
+  const V3 depth = Unit(Cross(across, axis));         // out from the back
+  auto lean = [&](float a, float d) { return Unit(Add(axis, Add(Mul(across, a), Mul(depth, d)))); };
+  {  // the baseball bat, handle up: barrel in the bag, taper, grip tape, knob
+    const V3 dir = lean(-0.08f, -0.05f);
+    const V3 at = Add(hi, Add(Mul(across, -0.045f), Mul(depth, 0.02f)));
+    std::vector<V3> path;
+    std::vector<float> radius;
+    const float rs[] = {0.034f, 0.033f, 0.028f, 0.019f, 0.016f, 0.015f};
+    const float ts[] = {-0.30f, -0.10f, 0.0f, 0.08f, 0.14f, 0.22f};
+    for (int i = 0; i < 6; ++i) {
+      path.push_back(Add(at, Mul(dir, ts[i])));
+      radius.push_back(rs[i]);
+    }
+    Tube(mesh, path, radius, 10, colour.wood.u, colour.wood.v, skin);
+    Tube(mesh, {Add(at, Mul(dir, 0.13f)), Add(at, Mul(dir, 0.23f)), Add(at, Mul(dir, 0.235f)), Add(at, Mul(dir, 0.25f)),
+                Add(at, Mul(dir, 0.252f))},
+         {0.0175f, 0.0175f, 0.024f, 0.024f, 0.0f}, 10, colour.grip.u, colour.grip.v, skin);
+  }
+  {  // the cricket bat: the top of the flat blade, its shoulders, and a long rubber-gripped handle
+    // Straight along the bag, so the blade (its corners at most 0.085 from the bag's middle)
+    // stays inside it all the way down.
+    const V3 dir = axis;
+    const V3 face = Unit(Cross(dir, depth));          // the blade's width runs along the mouth
+    const V3 thick = Unit(Cross(face, dir));
+    const V3 at = Add(hi, Add(Mul(across, 0.02f), Mul(depth, -0.02f)));
+    Box(mesh, Add(at, Mul(dir, -0.19f)), {face, dir, thick}, {0.054f, 0.25f, 0.02f}, colour.willow, skin);
+    Box(mesh, Add(at, Mul(dir, 0.065f)), {face, dir, thick}, {0.045f, 0.012f, 0.017f}, colour.willow, skin);
+    Tube(mesh, {Add(at, Mul(dir, 0.05f)), Add(at, Mul(dir, 0.09f))}, {0.017f, 0.017f}, 8, colour.willow.u,
+         colour.willow.v, skin);
+    Tube(mesh, {Add(at, Mul(dir, 0.09f)), Add(at, Mul(dir, 0.27f)), Add(at, Mul(dir, 0.275f))}, {0.02f, 0.02f, 0.0f},
+         8, colour.grip.u, colour.grip.v, skin);
+  }
+  for (int club = 0; club < 2; ++club) {  // golf clubs, heads up
+    const V3 dir = lean(club ? 0.02f : -0.02f, club ? 0.10f : 0.12f);
+    const V3 at = Add(hi, Add(Mul(across, club ? 0.01f : -0.05f), Mul(depth, club ? 0.06f : 0.055f)));
+    const float reach = club ? 0.17f : 0.21f;
+    Tube(mesh, {Add(at, Mul(dir, -0.2f)), Add(at, Mul(dir, reach))}, {0.0075f, 0.0075f}, 6, colour.shaft.u,
+         colour.shaft.v, skin);
+    const V3 head = Add(at, Mul(dir, reach));
+    if (club == 0) {  // a driver: a round head off to the side
+      const V3 out = Unit(Add(across, Mul(dir, 0.15f)));
+      Tube(mesh, {Sub(head, Mul(out, 0.012f)), Add(head, Mul(out, 0.0f)), Add(head, Mul(out, 0.04f)),
+                  Add(head, Mul(out, 0.075f)), Add(head, Mul(out, 0.09f))},
+           {0.0f, 0.026f, 0.034f, 0.03f, 0.0f}, 10, colour.metal.u, colour.metal.v, skin);
+    } else {  // an iron: a flat blade
+      const V3 out = Unit(Sub(Mul(across, -1.0f), Mul(dir, 0.2f)));
+      const V3 up = Unit(Cross(out, depth));
+      Box(mesh, Add(head, Mul(out, 0.03f)), {out, up, depth}, {0.035f, 0.022f, 0.007f}, colour.metal, skin);
+    }
+  }
+
+  // The strap: from the bag's top over the right shoulder, down across the chest to the left
+  // hip, round the side and back to the bag's foot. Each point follows the shirt there.
+  {
+    const float ox = 0.17f;  // over the shoulder, clear of the collar
+    const float hip = bottom + 0.12f;
+    struct Point { float x, y; int where; };  // where: -1 back, +1 front, 0 over the top, 2 left side
+    const Point marks[] = {{0.10f, hi[1] - 0.10f, -1}, {ox, top(ox) - 0.06f, -1}, {ox, 0, 0}, {ox, top(ox) - 0.06f, 1},
+                           {0.0f, (neck + hip) / 2 + 0.05f, 1}, {-0.12f, hip + 0.06f, 1}, {0, hip, 2},
+                           {-0.12f, hip + 0.02f, -1}, {lo[0] + 0.03f, lo[1] + 0.06f, -1}};
+    auto place = [&](const Point& p) -> V3 {
+      if (p.where == 0) return {p.x, top(p.x) + 0.016f, 0.0f};
+      if (p.where == 2) return {side(p.y, -1) - 0.014f, p.y, 0.0f};
+      return {p.x, p.y, surface(p.x, p.y, float(p.where)) + 0.016f * p.where};
+    };
+    std::vector<V3> path;
+    std::vector<float> radius;
+    std::vector<rw4::MeshVertex> skins;
+    constexpr int kSteps = 5;
+    const int count = int(std::size(marks));
+    for (int m = 0; m + 1 < count; ++m) {
+      for (int k = 0; k < kSteps; ++k) {
+        const float t = float(k) / kSteps;
+        const Point &a = marks[m], &b = marks[m + 1];
+        V3 p;
+        if (a.where == b.where && a.where != 0 && a.where != 2) {
+          p = place({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.where});
+        } else {
+          p = Add(Mul(place(a), 1 - t), Mul(place(b), t));
+          // Bulge out round the shoulder and the side, so the straight line clears the shirt.
+          const V3 mid = Mul(Add(place(a), place(b)), 0.5f);
+          const V3 out = a.where == 0 || b.where == 0 ? V3{0, 1, 0} : V3{-1, 0, 0};
+          (void)mid;
+          p = Add(p, Mul(out, 0.03f * std::sin(t * kPi)));
+        }
+        path.push_back(p);
+      }
+    }
+    path.push_back(place(marks[count - 1]));
+    for (const V3& p : path) {
+      radius.push_back(0.016f);
+      skins.push_back(BlendSkin(nearest(p), skin, 0.3f));
+    }
+    Tube(mesh, path, radius, 5, colour.strap.u, colour.strap.v, skin, &skins);
+  }
+  return mesh;
+}
+
+rw4::Mesh MaskOnHead(const rw4::Mesh& head, const rw4::Mesh& mask) {
+  if (mask.vertices.empty() || mask.triangles.size() % 3) throw std::runtime_error("empty mask model");
+  rw4::Mesh mesh = head;
+  // The head bone: the one most vertices are bound to alone. The mask moves with it only.
+  std::vector<int> alone(65536, 0);
+  for (const auto& v : head.vertices)
+    if (v.weights[0] == 0xFFFF) ++alone[v.bones[0]];
+  const auto most = std::max_element(alone.begin(), alone.end());
+  if (*most == 0) throw std::runtime_error("no head bone found");
+  const uint16_t bone = uint16_t(most - alone.begin());
+  rw4::MeshVertex skin{};
+  skin.bones = {bone, bone, bone, bone};
+  skin.weights = {0xFFFF, 0, 0, 0};
+
+  // The face under the mask moves with the head bone too, so the jaw and cheeks can't push
+  // through it; the eye holes and slots keep their own (eyelids still blink in them).
+  auto covered = [&](float x, float y) {
+    for (size_t t = 0; t + 2 < mask.triangles.size(); t += 3) {
+      const auto& a = mask.vertices[mask.triangles[t]].pos;
+      const auto& b = mask.vertices[mask.triangles[t + 1]].pos;
+      const auto& c = mask.vertices[mask.triangles[t + 2]].pos;
+      const float d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+      if (std::fabs(d) < 1e-12f) continue;
+      const float w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d;
+      const float w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d;
+      if (w0 >= 0 && w1 >= 0 && w0 + w1 <= 1) return true;
+    }
+    return false;
+  };
+  float front = -1e9f;
+  for (const auto& v : mask.vertices) front = std::max(front, v.pos[2]);
+  for (auto& v : mesh.vertices) {
+    if (v.pos[2] > 0.02f && v.pos[2] < front && covered(v.pos[0], v.pos[1])) {
+      v.bones = skin.bones;
+      v.weights = skin.weights;
+    }
+  }
+
+  const uint32_t first = uint32_t(mesh.vertices.size());
+  for (const auto& m : mask.vertices) mesh.vertices.push_back(Vertex(m.pos, m.normal, m.uv[0], m.uv[1], skin));
+  for (const uint32_t t : mask.triangles) mesh.triangles.push_back(first + t);
   return mesh;
 }
 
