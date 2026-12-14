@@ -37,7 +37,7 @@ REXCVAR_DEFINE_BOOL(discord_presence, true, "NHL3on3/General",
                     "Discord app running on this PC)");
 
 // The project's own Discord application ("3 on 3 NHL Arcade"); a public identifier.
-REXCVAR_DEFINE_STRING(discord_app_id, "1579917425535881278", "NHL3on3/General",
+REXCVAR_DEFINE_STRING(discord_app_id, "1581822356920213554", "NHL3on3/General",
                       "Discord application ID used for Rich Presence (empty = off)");
 
 REXCVAR_DECLARE(bool, online);
