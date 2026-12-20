@@ -10,6 +10,9 @@
 // simulation advances one fixed step per frame: uncapped, the faceoff countdown ran ~4x
 // fast and the scoreboard text stopped drawing. So present_interval is a testing aid, not a
 // way past 60 fps.
+//
+// Each frame is also handed to Dock UI's frame timing (dock::perf::FrameSwapped), which the
+// performance overlay on F9 shows (nhl3on3_overlay.cpp).
 
 #include "nhl3on3_frame_rate.h"
 #include "nhl3on3_overlay.h"
@@ -22,6 +25,8 @@
 #include <rex/logging.h>
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
+
+#include "dock/dock_perf.h"
 
 REXCVAR_DEFINE_INT32(present_interval, -1, "NHL3on3/Video",
                      "Testing only: vblanks per frame (1 = 60 fps, 0 = no limit, -1 = the "
@@ -96,8 +101,11 @@ rex::ui::FrameStats GuestFrameStats() {
 
 extern "C" REX_FUNC(__imp__sub_822D4C00);
 extern "C" REX_FUNC(sub_822D4C00) {
-  // While the window is in the background the game waits here (nhl3on3_overlay.cpp).
-  nhl3on3::WaitWhilePaused();
+  // While the window is in the background the game waits here (nhl3on3_overlay.cpp). The
+  // performance overlay starts afresh after, so the pause doesn't count as one long frame.
+  if (nhl3on3::WaitWhilePaused()) {
+    dock::perf::Reset();
+  }
   const uint32_t value = ctx.r3.u32;
   const uint32_t interval = (value >> 8) & 0xF;
   if (nhl3on3::g_game_interval.exchange(interval) != interval && REXCVAR_GET(fps_log)) {
@@ -108,5 +116,6 @@ extern "C" REX_FUNC(sub_822D4C00) {
     ctx.r3.u64 = (value & ~0xF00u) | (uint32_t(wanted) << 8);
   }
   nhl3on3::CountFrame(interval, (ctx.r3.u32 >> 8) & 0xF);
+  dock::perf::FrameSwapped();
   __imp__sub_822D4C00(ctx, base);
 }

@@ -9,10 +9,10 @@
 // output, at the internal resolution, without overlays or letterbox) saved as a PNG through
 // Windows Imaging Component, in Documents\nhl3on3\screenshots.
 //
-// The overlay (frame rate, the paused card) is an ImGui dialog that only exists while it has
-// something to show: with any dialog up the presenter draws the UI layer every frame, which the
-// game shouldn't pay for when nothing is there. Toasts are Dock UI's (thirdparty/dock-ui), which works
-// the same way.
+// The overlay (the paused card) is an ImGui dialog that only exists while it has something to
+// show: with any dialog up the presenter draws the UI layer every frame, which the game shouldn't
+// pay for when nothing is there. Toasts and the performance overlay (F9) are Dock UI's
+// (thirdparty/dock-ui), which work the same way.
 
 #include "nhl3on3_overlay.h"
 
@@ -39,9 +39,10 @@
 #include <rex/ui/keybinds.h>
 #include <rex/ui/presenter.h>
 
+#include "dock/dock_perf.h"
+#include "dock/dock_performance.h"
 #include "dock/dock_toasts.h"
 #include "dock/dock_ui.h"
-#include "nhl3on3_frame_rate.h"
 #include "nhl3on3_settings.h"
 
 #ifdef _WIN32
@@ -61,7 +62,8 @@ REXCVAR_DEFINE_BOOL(pause_on_focus_loss, true, "NHL3on3/General",
                     "(never in online play)");
 
 REXCVAR_DEFINE_BOOL(show_fps, false, "NHL3on3/General",
-                    "Show the frame rate in the top right corner (toggled with bind_fps)");
+                    "Up to 1.2.8: the frame rate counter on F9. Now performance_overlay: moved "
+                    "there (1) at the next start, then taken out of the config");
 
 REXCVAR_DEFINE_BOOL(hints_shown, false, "NHL3on3/General",
                     "Set once the hotkey hints have been shown at the first start");
@@ -98,35 +100,10 @@ class Overlay final : public rex::ui::ImGuiDialog {
 
  protected:
   void OnDraw(ImGuiIO& io) override {
-    const auto frames = GuestFrameStats();
     const dock::Theme& t = dock::GetTheme();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float margin = std::round(io.DisplaySize.y * 0.02f);
 
-    // While paused no frames come, so the last rate would be stale.
-    const bool paused = g_paused.load(std::memory_order_relaxed);
-    if (REXCVAR_GET(show_fps) && frames.frame_count > 0 && !paused) {
-      // "60 FPS  16.7 MS" in a small card, top right.
-      const std::string fps = fmt::format("{:.0f}", frames.fps);
-      const std::string ms = fmt::format("{:.1f} ms", frames.frame_time_ms);
-      const float fps_w = dock::MeasureText(dock::Font::kTitle, fps).x;
-      const float w = 14.0f + fps_w + 4.0f + dock::CaptionWidth("FPS") + 10.0f +
-                      dock::CaptionWidth(ms) + 14.0f;
-      const ImVec2 max(io.DisplaySize.x - margin, margin + 32.0f);
-      const ImVec2 min(max.x - std::round(w), margin);
-      dock::DrawCard(dl, min, max, 1.0f, ImVec4(0, 0, 0, 0), 16.0f);
-      const float ty = min.y + (32.0f - dock::FontSize(dock::Font::kTitle) * 1.3f) * 0.5f;
-      const float cy = min.y + (32.0f - dock::FontSize(dock::Font::kCaption)) * 0.5f - 1.0f;
-      float x = min.x + 14.0f;
-      const ImVec4& rate = frames.fps >= 55.0f ? t.text : t.reward;
-      dock::DrawLabel(dl, dock::Font::kTitle, ImVec2(x, ty), dock::Col(rate), fps);
-      x += fps_w + 4.0f;
-      dock::DrawCaption(dl, ImVec2(x, cy), dock::Col(t.text_dim), "FPS");
-      x += dock::CaptionWidth("FPS") + 10.0f;
-      dock::DrawCaption(dl, ImVec2(x, cy), dock::Col(t.text_faint), ms);
-    }
-
-    if (paused) {
+    if (g_paused.load(std::memory_order_relaxed)) {
       // The game behind is frozen: dim it and show a card in the middle.
       if (paused_at_ < 0.0f) {
         paused_at_ = float(ImGui::GetTime());
@@ -174,7 +151,7 @@ std::unique_ptr<Overlay> g_overlay;
 
 // Creates the overlay when something needs showing and removes it when nothing does.
 void Refresh() {
-  const bool needed = REXCVAR_GET(show_fps) || g_paused.load();
+  const bool needed = g_paused.load();
   if (needed && !g_overlay && g_drawer) {
     g_overlay = std::make_unique<Overlay>(g_drawer);
   } else if (!needed && g_overlay) {
@@ -310,13 +287,28 @@ void SetupOverlay(rex::ui::ImGuiDrawer* drawer,
   g_drawer = drawer;
   g_ui_thread = std::move(ui_thread);
   rex::ui::RegisterBind("bind_screenshot", "F12", "Save a screenshot", [] { TakeScreenshot(); });
-  rex::ui::RegisterBind("bind_fps", "F9", "Show or hide the frame rate", [] {
-    const bool on = !REXCVAR_GET(show_fps);
-    rex::cvar::SetFlagByName("show_fps", on ? "true" : "false");
-    SaveConfigValue("show_fps", on ? "true" : "false");
-    Refresh();
-  });
-  Refresh();  // show_fps from the config
+}
+
+void SetupPerformance(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate,
+                      std::function<void(std::function<void()>)> ui_thread) {
+  // The counter the game had up to 1.2.8 (show_fps, on bind_fps) was on: Dock UI's counter.
+  if (REXCVAR_GET(show_fps)) {
+    rex::cvar::SetFlagByName("performance_overlay", "1");
+    SaveConfigValue("performance_overlay", "1");
+    rex::cvar::SetFlagByName("show_fps", "false");
+    RemoveConfigValue("show_fps");
+    REXLOG_INFO("[overlay] show_fps moved to performance_overlay = 1");
+  }
+  // The game presents every vblank (nhl3on3_frame_rate.cpp): pacing is measured against 60.
+  dock::perf::SetTargetFps(60.0);
+  dock::SetupPerformanceOverlay(drawer, immediate, ui_thread);
+  // The game saves its settings line by line rather than the whole config, so the mode F9 picks
+  // is saved as it changes. The setting's callbacks run under the settings lock: the write waits
+  // for the UI thread's next turn.
+  rex::cvar::RegisterChangeCallback(
+      "performance_overlay", [ui_thread](std::string_view, std::string_view value) {
+        ui_thread([value = std::string(value)] { SaveConfigValue("performance_overlay", value); });
+      });
 }
 
 void SetOverlayRuntime(rex::Runtime* runtime, const std::filesystem::path& user_data_root) {
@@ -331,10 +323,10 @@ void ShowFirstRunHints() {
   rex::cvar::SetFlagByName("hints_shown", "true");
   SaveConfigValue("hints_shown", "true");
   ShowToast("Shortcuts",
-            fmt::format("{{{}}} Achievements     {{{}}} Frame rate     {{{}}} Screenshot\n"
+            fmt::format("{{{}}} Achievements     {{{}}} Performance     {{{}}} Screenshot\n"
                         "Video and quality: Help & Options \xE2\x80\xBA Settings \xE2\x80\xBA "
                         "Visual Settings",
-                        KeyName("bind_achievements"), KeyName("bind_fps"),
+                        KeyName("bind_achievements"), KeyName("bind_performance"),
                         KeyName("bind_screenshot")),
             12.0f);
 }
@@ -371,12 +363,13 @@ void OnFocusChanged(bool focused) {
   Refresh();
 }
 
-void WaitWhilePaused() {
+bool WaitWhilePaused() {
   if (!g_paused.load(std::memory_order_relaxed)) {
-    return;
+    return false;
   }
   std::unique_lock lock(g_pause_mutex);
   g_pause_cv.wait(lock, [] { return !g_paused.load(); });
+  return true;
 }
 
 }  // namespace nhl3on3

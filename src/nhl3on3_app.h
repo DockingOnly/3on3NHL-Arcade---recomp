@@ -10,6 +10,7 @@
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
+#include <rex/input/input_system.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
 #include <rex/runtime.h>
@@ -19,6 +20,8 @@
 #include <rex/ui/window.h>
 
 #include "dock/dock_achievements.h"
+#include "dock/dock_perf.h"
+#include "dock/dock_performance.h"
 #include "dock/dock_toasts.h"
 #include "dock/dock_ui.h"
 #include "kernel_stubs.h"
@@ -113,6 +116,24 @@ class Nhl3on3App : public rex::ReXApp {
         imgui_drawer(), immediate_drawer(), runtime(),
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); },
         [] { return nhl3on3::GuestFrameStats().frame_count > 0; });
+    // The performance overlay (F9): frame counter, then the window with frame times, pacing and
+    // input latency (nhl3on3_overlay.cpp).
+    nhl3on3::SetupPerformance(
+        imgui_drawer(), immediate_drawer(),
+        [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); });
+    // The SDK's rule for when the game reads its controllers (not while the window is in the
+    // background or an overlay has the mouse), which also marks each read for the performance
+    // window's input latency. The drivers ask it on every controller read.
+    if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system());
+        input && imgui_drawer()) {
+      input->SetActiveCallback([this] {
+        dock::perf::InputRead();
+        if (rex::ui::Window* w = window(); w && !w->HasFocus()) {
+          return false;
+        }
+        return !imgui_drawer()->GetIO().WantCaptureMouse;
+      });
+    }
     // Window changes from the Visual settings rows (fullscreen) run on the UI thread.
     nhl3on3::SetUiThreadCaller(
         [this](std::function<void()> work) { app_context().CallInUIThreadDeferred(std::move(work)); });
@@ -138,7 +159,7 @@ class Nhl3on3App : public rex::ReXApp {
     nhl3on3::StartDiscordPresence();
   }
 
-  // Screenshots (F12), the frame-rate counter (F9) and the paused banner.
+  // Screenshots (F12) and the paused banner.
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     nhl3on3::SetupOverlay(drawer, [this](std::function<void()> work) {
       app_context().CallInUIThreadDeferred(std::move(work));
@@ -173,7 +194,10 @@ class Nhl3on3App : public rex::ReXApp {
     return nullptr;
   }
 
-  void OnShutdown() override { dock::ShutdownToasts(); }
+  void OnShutdown() override {
+    dock::ShutdownPerformanceOverlay();
+    dock::ShutdownToasts();
+  }
 
  private:
   // The SDK owns the achievements overlay and toggles it with its hotkey, so opening or closing

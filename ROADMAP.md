@@ -61,6 +61,11 @@ All since 1.2.8:
 - ✅ **F12 screenshots** of the game's own picture at its internal resolution (2560×1440 at 2x)
   to `Documents\nhl3on3\screenshots\`, and a Screenshots link in the launcher.
 - ✅ **F9 frame-rate counter** (`show_fps`, remembered) and a one-time hotkey hint at the first start.
+- 🟡 **Dock UI's performance overlay on F9** in place of that counter (Dec 20 2026): a frame
+  counter, then a window with the frame time graph, 1% lows, pacing and input latency
+  (`dock::SetupPerformanceOverlay`, `dock::perf::FrameSwapped` in the swap `sub_822D4C00`,
+  `dock::perf::InputRead` in the input system's active callback). Its mode is saved as
+  `performance_overlay`; `show_fps = true` moves there once. Not built or tried in game yet.
 - ✅ **Discord Rich Presence** (`src/nhl3on3_discord.cpp`): menus, match or online with a timer
   and the roster edition, from the front end's state manager, over Discord's local pipe. Uses
   the project's Discord application (`discord_app_id`); `discord_presence = false` turns it off.

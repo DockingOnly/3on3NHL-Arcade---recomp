@@ -101,9 +101,11 @@ movies to full matches, has played on PC since 1.0.
   less a frame), and no longer holds the game up while those copies are in flight. The game's
   main thread now sleeps while it waits for the GPU instead of keeping a CPU core at 100%,
   which frees about one core for the GPU emulation on 4- and 6-core CPUs.
-- **Frame-rate counter.** Press **F9** in game for a small counter in the corner (it stays on
-  until you press F9 again), or **F3** for the debug overlay. The log also records the frame
-  rate and where the frame time goes, which helps with bug reports.
+- **Performance overlay.** Press **F9** in game for a small frame counter in the corner, again
+  for the performance window (a frame time graph, 1% lows, frame pacing and input latency), and
+  again to hide it. It comes back as you left it next time. **F3** still opens the debug
+  overlay, and the log records the frame rate and where the frame time goes, which helps with
+  bug reports.
 - **Screenshots.** Press **F12** to save the game's picture at its full internal resolution
   (up to 4K, without overlays) to `Documents\nhl3on3\screenshots\`. The launcher's
   **Screenshots** link opens that folder.
