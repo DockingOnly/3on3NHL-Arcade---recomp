@@ -135,7 +135,13 @@ Current rosters built into the game rather than installed as a mod.
 - ⬜ Installing and choosing mods.
 - ✅ **An achievements page** that works without starting the game (since 1.2.8): the game writes
   its list and icons next to the saved unlocks at every start (`58410975.list.json`), and
-  **Achievements** under the Play button shows them with unlock dates (`launcher/Achievements.cs`).
+  **Achievements** under the Play button shows them with unlock dates (Dock UI's page,
+  `AchievementsView`, since the launcher moved onto it).
+- 🟡 **Dock UI's look** (branch `claude/dock-wpf-launcher`, not tried on Windows yet): the launcher
+  builds on Dock UI's WPF library (`thirdparty/dock-ui`, `Dock.Wpf`) as nbajam's does. Frosted
+  glass cards over a dark backdrop with the ice blue and the goal light, Dock's buttons and type,
+  its achievements page in place of the launcher's own, and toasts for a finished or failed
+  build, a new release, "you're up to date" and a finished update.
 - ✅ **Updates itself** (since 1.2.7): the Play screen says when a newer version is out, and
   **Update now** (or **Check for updates** in the title bar) downloads the release from GitHub,
   checks its checksum, installs it in place with a rollback if a file is in use, restarts and

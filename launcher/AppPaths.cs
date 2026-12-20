@@ -23,6 +23,9 @@ static class AppPaths
     public static string UserDataDir => GameConfig.Get("user_data_root") is { Length: > 0 } dir
         ? dir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "nhl3on3");
     public static string ScreenshotsDir => Path.Combine(UserDataDir, "screenshots");
+    /// <summary>The game's achievements: the runtime's unlocks (58410975.toml) and the list with
+    /// its icons that the game writes at every start (58410975.list.json, icons\).</summary>
+    public static string AchievementsDir => Path.Combine(UserDataDir, "achievements");
 
     public static string KitDir => Environment.GetEnvironmentVariable("NHL3ON3_BUILDKIT") is { Length: > 0 } dir
         ? dir : Path.Combine(BaseDir, "buildkit");

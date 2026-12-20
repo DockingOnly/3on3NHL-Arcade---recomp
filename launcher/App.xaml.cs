@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Nhl3on3Launcher;
@@ -15,6 +16,8 @@ public partial class App : Application
             Shutdown(LauncherCli.Run(e.Args));
             return;
         }
+        // Dock UI's glass in 3 on 3 NHL's colour, the ice blue (App.xaml).
+        DockUi.DockTheme.SetAccent(Color.FromRgb(0x4D, 0xB8, 0xFF), animate: false);
         new MainWindow().Show();
     }
 

@@ -19,6 +19,8 @@ The release contains code from these projects. Their license texts are in
 | [UTF8-CPP](https://github.com/nemtrif/utfcpp) | Boost Software License 1.0 | header-only, used by the ReXGlue runtime |
 | [3on3ArcadeRecomp](https://github.com/startupandhold/3on3ArcadeRecomp) by startupandhold (online play: Xbox LIVE/XNet emulation, tunnel client, lockstep relay, team lobby; roster loader; front-end mod and its patcher; saved in-game options; menu text overrides and intro skip) | MIT | `nhl3on3.exe` |
 | [stb_image](https://github.com/nothings/stb) by Sean Barrett (`thirdparty/stb_image.h`, roster-pack art) | MIT or public domain (MIT chosen) | `nhl3on3.exe` |
+| [Dock UI](https://github.com/DockingOnly/dock-ui) by DockingOnly, commit `3656da0` (the game's toasts and cards, and the launcher's look; a git submodule) | MIT | `nhl3on3.exe` (source in `buildkit/source/thirdparty/dock-ui`); `NHL 3on3 Launcher.exe` (its WPF library, Dock.Wpf: the launcher's look, achievements page and toasts) |
+| [Inter](https://github.com/rsms/inter) 4.1, through Dock UI | SIL Open Font License 1.1 | the build kit only (`buildkit/source/thirdparty/dock-ui/fonts`, with `OFL.txt`); Windows builds use Segoe UI |
 
 ## Art
 
